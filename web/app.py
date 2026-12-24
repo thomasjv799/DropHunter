@@ -19,8 +19,12 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.exceptions import HTTPException
 
 from utils.itad import search_game
-from web.auth import AuthError, public_config, verify_token
+from web.auth import AuthError, google_config, verify_token
 from web.repository import Repository
+from web.sso import is_sso_token, sso_provider
+
+SSO_PATHS = ("/api/sso/start", "/api/sso/callback")
+MAX_BUCKETS = 2000
 
 
 class JSONProvider(DefaultJSONProvider):
@@ -48,6 +52,43 @@ def target_value(body):
     return round(value, 2)
 
 
+def email_value(value):
+    if not isinstance(value, str):
+        raise ValueError("Enter a valid email address.")
+    value = value.strip()
+    if len(value) > 254 or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", value):
+        raise ValueError("Enter a valid email address.")
+    return value
+
+
+def state_value(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", value):
+        raise ValueError("Invalid sign-in state.")
+    return value
+
+
+class RateLimiter:
+    """120 requests a minute per key, remembering at most MAX_BUCKETS keys."""
+
+    def __init__(self):
+        self.lock, self.buckets = Lock(), OrderedDict()
+
+    def check(self, key):
+        now = time.monotonic()
+        with self.lock:
+            bucket = self.buckets.pop(key, deque())
+            while bucket and bucket[0] < now - 60:
+                bucket.popleft()
+            limited = len(bucket) >= 120
+            if not limited:
+                bucket.append(now)
+            self.buckets[key] = bucket
+            while len(self.buckets) > MAX_BUCKETS:
+                self.buckets.popitem(last=False)
+        if limited:
+            raise AuthError("Too many requests. Try again in a minute.", 429)
+
+
 def create_app(repository=None, verifier=None):
     load_dotenv()
     app = Flask(__name__, static_folder=None)
@@ -56,7 +97,8 @@ def create_app(repository=None, verifier=None):
     repo = repository or Repository()
     verify = verifier or verify_token
     static = Path(__file__).parent / "static"
-    rate_lock, buckets = Lock(), OrderedDict()
+    # Anyone can mint sandbox identities, so they must not share (and evict) real users' buckets.
+    real_limits, sandbox_limits = RateLimiter(), RateLimiter()
 
     def body():
         value = request.get_json()
@@ -80,25 +122,29 @@ def create_app(repository=None, verifier=None):
     def authenticate():
         if not request.path.startswith("/api/") or request.path == "/api/config":
             return
+        if request.path in SSO_PATHS:
+            g.sso = sso_provider()
+            if not g.sso:
+                return jsonify(error="SSO sign-in is not available."), 404
+            sandbox_limits.check(("address", request.remote_addr))
+            return
         header = request.headers.get("Authorization", "")
-        if not header.startswith("Bearer ") or not header[7:].strip():
+        token = header[7:].strip()
+        if not header.startswith("Bearer ") or not token:
             raise AuthError("Please sign in.")
-        user = verify(header[7:])
+        g.sandbox = is_sso_token(token)
+        if g.sandbox:
+            sso = sso_provider()
+            if not sso:
+                raise AuthError("Your session expired. Please sign in again.")
+            g.auth_user = sso.verify(token)
+            if (request.method, request.path) != ("GET", "/api/me"):
+                raise AuthError("Test sign-in has no access to stored data.", 403)
+            sandbox_limits.check(("user", g.auth_user["id"]))
+            return
+        user = verify(token)
         g.auth_user = user
-        now = time.monotonic()
-        with rate_lock:
-            key = user["id"]
-            bucket = buckets.pop(key, deque())
-            while bucket and bucket[0] < now - 60:
-                bucket.popleft()
-            limited = len(bucket) >= 120
-            if not limited:
-                bucket.append(now)
-            buckets[key] = bucket
-            while len(buckets) > 2000:
-                buckets.popitem(last=False)
-        if limited:
-            return jsonify(error="Too many requests. Try again in a minute."), 429
+        real_limits.check(user["id"])
         account = repo.account(user["id"])
         if not account:
             raise AuthError("Your account is awaiting owner approval.", 403)
@@ -137,11 +183,28 @@ def create_app(repository=None, verifier=None):
 
     @app.get("/api/config")
     def config():
-        return jsonify(public_config())
+        google, sso = google_config(), sso_provider()
+        if not google and not sso:
+            raise AuthError("Sign-in is not configured yet.", 503)
+        return jsonify(google=google, sso={"mode": sso.mode} if sso else None)
+
+    @app.post("/api/sso/start")
+    def sso_start():
+        data = body()
+        email, state = email_value(data.get("email")), state_value(data.get("state"))
+        return jsonify(redirect_url=g.sso.start(email, state))
+
+    @app.post("/api/sso/callback")
+    def sso_callback():
+        data = body()
+        code, state = data.get("code"), state_value(data.get("state"))
+        if not isinstance(code, str):
+            raise ValueError("Invalid sign-in code.")
+        return jsonify(g.sso.callback(code, state))
 
     @app.get("/api/me")
     def me():
-        return jsonify(email=g.auth_user.get("email"), auth_id=g.auth_user["id"])
+        return jsonify(email=g.auth_user.get("email"), auth_id=g.auth_user["id"], sandbox=g.sandbox)
 
     @app.get("/api/summary")
     def summary():
@@ -232,11 +295,7 @@ def create_app(repository=None, verifier=None):
     def save_settings():
         email = body().get("email")
         if email is not None:
-            if not isinstance(email, str):
-                raise ValueError("Enter a valid email address.")
-            email = email.strip()
-            if len(email) > 254 or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
-                raise ValueError("Enter a valid email address.")
+            email = email_value(email)
         repo.set_email(g.user_id, email)
         return jsonify(ok=True)
 
