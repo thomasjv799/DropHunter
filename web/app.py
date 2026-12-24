@@ -45,7 +45,7 @@ def target_value(body):
         raise ValueError("Enter a valid price.")
     try:
         value = float(value)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         raise ValueError("Enter a valid price.") from None
     if not math.isfinite(value) or not 0 <= value <= 1000000:
         raise ValueError("Price must be between ₹0 and ₹1,000,000.")
@@ -106,11 +106,11 @@ def create_app(repository=None, verifier=None):
             raise ValueError("Expected a JSON object.")
         return value
 
-    def game_id(value):
+    def item_id(value, kind):
         try:
             return str(UUID(value))
         except ValueError:
-            raise ValueError("Invalid game ID.") from None
+            raise ValueError(f"Invalid {kind} ID.") from None
 
     def signer():
         secret = os.environ.get("WEB_SECRET_KEY", "")
@@ -228,7 +228,7 @@ def create_app(repository=None, verifier=None):
 
     @app.get("/api/games/<value>/history")
     def history(value):
-        ident = game_id(value)
+        ident = item_id(value, "game")
         days = int(request.args.get("days", 30))
         if days not in (7, 30, 90):
             raise ValueError("Choose 7, 30, or 90 days.")
@@ -243,13 +243,13 @@ def create_app(repository=None, verifier=None):
         if "target_price" not in data:
             raise ValueError("A target price is required; use null for historical-low alerts.")
         target = target_value(data)
-        if not repo.update_game(g.user_id, game_id(value), target):
+        if not repo.update_game(g.user_id, item_id(value, "game"), target):
             return jsonify(error="Game not found."), 404
         return jsonify(ok=True)
 
     @app.delete("/api/games/<value>")
     def remove(value):
-        if not repo.remove_game(g.user_id, game_id(value)):
+        if not repo.remove_game(g.user_id, item_id(value, "game")):
             return jsonify(error="Game not found."), 404
         return jsonify(ok=True)
 
@@ -282,6 +282,21 @@ def create_app(repository=None, verifier=None):
     @app.get("/api/watches")
     def watches():
         return jsonify(items=repo.watches(g.user_id))
+
+    @app.patch("/api/watches/<value>")
+    def update_watch(value):
+        target = target_value(body())
+        if not target:  # Unlike games, watches have no historical-low alert to fall back to.
+            raise ValueError("A target price above ₹0 is required.")
+        if not repo.update_watch(g.user_id, item_id(value, "watch"), target):
+            return jsonify(error="Watch not found."), 404
+        return jsonify(ok=True)
+
+    @app.delete("/api/watches/<value>")
+    def remove_watch(value):
+        if not repo.remove_watch(g.user_id, item_id(value, "watch")):
+            return jsonify(error="Watch not found."), 404
+        return jsonify(ok=True)
 
     @app.get("/api/activity")
     def activity():

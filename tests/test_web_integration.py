@@ -39,6 +39,7 @@ def repo(request, monkeypatch):
     yield Repository()
     with conn.cursor() as cur:
         cur.execute("DELETE FROM games WHERE user_id IN (%s,%s)", (OWNER, OTHER))
+        cur.execute("DELETE FROM watches WHERE user_id IN (%s,%s)", (OWNER, OTHER))
         cur.execute("DELETE FROM allowed_users WHERE user_id IN (%s,%s)", (OWNER, OTHER))
         cur.execute("DELETE FROM dashboard.accounts WHERE discord_id IN (%s,%s)", (OWNER, OTHER))
     conn.close()
@@ -110,3 +111,51 @@ def test_email_save_cannot_restore_revoked_permission(repo):
         assert cur.fetchone() is None
     repo.set_email(OWNER, "owner@example.com")
     assert repo.settings(OWNER)["email"] == "owner@example.com"
+
+
+def add_watch(repo, user, name, target=5000):
+    with repo.cursor() as cur:
+        cur.execute(
+            "INSERT INTO watches (user_id,name,target_price) VALUES (%s,%s,%s) RETURNING id",
+            (user, name, target),
+        )
+        return cur.fetchone()["id"]
+
+
+def test_watch_changes_are_scoped_to_the_owner(repo):
+    mine, other = add_watch(repo, OWNER, "Mine"), add_watch(repo, OTHER, "Theirs")
+    assert repo.update_watch(OWNER, mine, 4000) is True
+    assert repo.watches(OWNER)[0]["target_price"] == 4000
+    assert repo.update_watch(OWNER, other, 1) is False
+    assert repo.remove_watch(OWNER, other) is False
+    assert [w["target_price"] for w in repo.watches(OTHER)] == [5000]
+    assert repo.remove_watch(OWNER, mine) is True
+    assert repo.remove_watch(OWNER, mine) is False
+    assert repo.watches(OWNER) == []
+
+
+def test_activity_merges_both_kinds_newest_first(repo):
+    game = repo.add_game(OWNER, "Hades", "itad-hades", 500)["id"]
+    watch = add_watch(repo, OWNER, "PRX")
+    game_log = """INSERT INTO notifications_log (game_id,price,notified_at)
+        VALUES (%s,%s,now()-%s*interval '1 hour')"""
+    watch_log = """INSERT INTO watch_notifications_log (watch_id,price,seller,notified_at)
+        VALUES (%s,%s,'Swiss Time House',now()-%s*interval '1 hour')"""
+    with repo.cursor() as cur:
+        cur.execute(game_log, (game, 300, 3))
+        cur.execute(watch_log, (watch, 4500, 2))
+        cur.execute(game_log, (game, 250, 1))
+        cur.execute(game_log, (repo.add_game(OTHER, "Secret", "itad-s", 1)["id"], 1, 0))
+        cur.execute(watch_log, (add_watch(repo, OTHER, "Secret"), 1, 0))
+    items = repo.activity(OWNER)
+    assert [(i["kind"], i["title"], i["price"]) for i in items] == [
+        ("game", "Hades", 250),
+        ("watch", "PRX", 4500),
+        ("game", "Hades", 300),
+    ]
+    assert all(set(i) == {"kind", "title", "price", "notified_at"} for i in items)
+    with repo.cursor() as cur:
+        for hours in range(4, 34):
+            cur.execute(game_log, (game, 300, hours))
+            cur.execute(watch_log, (watch, 4500, hours))
+    assert len(repo.activity(OWNER)) == 50

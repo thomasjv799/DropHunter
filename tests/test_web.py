@@ -360,3 +360,35 @@ def test_sso_traffic_is_limited_without_resetting_real_limits(client, monkeypatc
     for i in range(130):
         response = http.post("/api/sso/start", json={"email": "a@example.com", "state": STATE})
     assert response.status_code == 429
+
+
+@pytest.mark.parametrize("target", [None, 0, 0.001, -1, 1000001, "NaN", True, "oops", [], 10**400])
+def test_watch_target_must_be_a_positive_price(client, target):
+    http, repo = client
+    response = http.patch(f"/api/watches/{uuid4()}", json={"target_price": target}, headers=BEARER)
+    assert response.status_code == 400
+    assert http.patch(f"/api/watches/{uuid4()}", json={}, headers=BEARER).status_code == 400
+    repo.update_watch.assert_not_called()
+
+
+def test_watch_update_and_removal(client):
+    http, repo = client
+    ident, user = str(uuid4()), "123456789012345678"
+    path = "/api/watches/" + ident
+    response = http.patch(path, json={"target_price": 1000000}, headers=BEARER)
+    assert (response.status_code, response.json) == (200, {"ok": True})
+    repo.update_watch.assert_called_once_with(user, ident, 1000000)
+    response = http.delete(path, headers=BEARER)
+    assert (response.status_code, response.json) == (200, {"ok": True})
+    repo.remove_watch.assert_called_once_with(user, ident)
+
+
+def test_foreign_or_malformed_watch_is_rejected(client):
+    http, repo = client
+    repo.update_watch.return_value = repo.remove_watch.return_value = False
+    path = f"/api/watches/{uuid4()}"
+    assert http.patch(path, json={"target_price": 5}, headers=BEARER).status_code == 404
+    assert http.delete(path, headers=BEARER).status_code == 404
+    response = http.patch("/api/watches/1", json={"target_price": 5}, headers=BEARER)
+    assert response.status_code == 400
+    assert http.delete("/api/watches/1", headers=BEARER).status_code == 400
