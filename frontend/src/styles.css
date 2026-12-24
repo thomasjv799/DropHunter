@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+/* Tokens are defined once with light-dark(); the theme only switches color-scheme. */
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#f5f5f7, #0e0e10);
+  --surface: light-dark(#ffffff, #1a1a1d);
+  --sunken: light-dark(#e9e9ed, #29292e);
+  --raised: light-dark(#ffffff, #3a3a41);
+  --ink: light-dark(#1d1d1f, #f5f5f7);
+  --muted: light-dark(#66666c, #a3a3ab);
+  --line: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.11));
+  --brand: light-dark(#cf1f69, #f2568f);
+  --on-brand: light-dark(#ffffff, #240410);
+  --brand-wash: light-dark(#fdeaf2, #3a1526);
+  --deal: light-dark(#14703f, #5bd895);
+  --deal-wash: light-dark(#e2f5ea, #12301f);
+  --warn: light-dark(#8a5300, #f5b84b);
+  --warn-wash: light-dark(#fdf0d9, #362711);
+  --danger: light-dark(#c0232c, #ff7a7a);
+  --on-danger: light-dark(#ffffff, #2b0608);
+  --glass: light-dark(rgb(245 245 247 / 0.76), rgb(14 14 16 / 0.72));
+  --shadow-lift:
+    0 1px 2px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4)),
+    0 24px 60px -12px light-dark(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.7));
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--canvas);
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--ink);
+    --line: light-dark(rgb(0 0 0 / 0.5), rgb(255 255 255 / 0.6));
+    --glass: var(--canvas);
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-brand-wash: var(--brand-wash);
+  --color-deal: var(--deal);
+  --color-deal-wash: var(--deal-wash);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
+  --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
+  --shadow-lift: var(--shadow-lift);
+  --ease-out: var(--out);
+  --font-sans:
+    system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto,
+    sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--canvas);
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-gutter: stable;
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+  body {
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    min-height: 100dvh;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--brand-wash);
+  }
+}
+
+@utility glass {
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+@utility press {
+  transition:
+    scale 140ms var(--out),
+    background-color 140ms ease,
+    opacity 140ms ease;
+  &:active:not(:disabled) {
+    scale: 0.97;
+  }
+}
+
+/* Dialogs stay native: focus trap, Escape and top layer without injected styles. */
+dialog.modal {
+  opacity: 0;
+  scale: 0.96;
+  transition:
+    opacity 160ms var(--out),
+    scale 160ms var(--out),
+    display 160ms allow-discrete,
+    overlay 160ms allow-discrete;
+}
+dialog.modal[open] {
+  opacity: 1;
+  scale: 1;
+  transition-duration: 220ms;
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+dialog.modal::backdrop,
+dialog.sheet::backdrop {
+  background: light-dark(rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.55));
+  opacity: 0;
+  transition:
+    opacity 220ms ease,
+    display 220ms allow-discrete,
+    overlay 220ms allow-discrete;
+}
+dialog.modal[open]::backdrop,
+dialog.sheet[open]:not(.closing)::backdrop {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+}
+/* The palette is a keyboard tool used many times a day: it appears instantly. */
+dialog.instant,
+dialog.instant::backdrop {
+  transition: none;
+}
+.toast {
+  transition:
+    opacity 260ms ease,
+    translate 260ms var(--out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 100%;
+  }
+}
+.toast.leaving {
+  opacity: 0;
+  translate: 0 40%;
+}
+.draw {
+  stroke-dasharray: 1;
+  animation: draw 1.4s 150ms cubic-bezier(0.77, 0, 0.175, 1) both;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.modal,
+  dialog.modal[open],
+  .toast,
+  .toast.leaving {
+    scale: 1;
+    translate: none;
+    @starting-style {
+      scale: 1;
+      translate: none;
+    }
+  }
+  .draw {
+    animation: none;
+  }
+  .pill {
+    transition: none !important;
+  }
+  .press:active:not(:disabled) {
+    scale: 1;
+    opacity: 0.7;
+  }
+}

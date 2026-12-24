@@ -1,0 +1,8 @@
+# Optional shared state. Copy to backend.hcl (ignored by Git); infra/deploy then uses it.
+# Create the bucket yourself first, private and with versioning on. Without this
+# file, state is kept locally in infra/aws/terraform.tfstate.
+bucket       = "your-state-bucket"
+key          = "drophunter/terraform.tfstate"
+region       = "ap-south-1"
+encrypt      = true
+use_lockfile = true

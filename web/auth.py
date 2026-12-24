@@ -12,17 +12,20 @@ class AuthError(Exception):
         self.status = status
 
 
-def public_config():
+def google_config():
+    """Public Supabase settings, or None when Google sign-in is not configured."""
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
     # Deliberately do not fall back to SUPABASE_KEY (may be a service-role key).
     if not url.startswith("https://") or not key.startswith("sb_publishable_"):
-        raise AuthError("Google sign-in is not configured yet.", 503)
+        return None
     return {"url": url, "key": key}
 
 
 def verify_token(token):
-    config = public_config()
+    config = google_config()
+    if not config:
+        raise AuthError("Google sign-in is not configured yet.", 503)
     try:
         response = requests.get(
             config["url"] + "/auth/v1/user",

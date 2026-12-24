@@ -8,7 +8,7 @@ set a target in INR, and get notified when the price qualifies.
 
 [![CI](https://github.com/thomasjv799/DropHunter/actions/workflows/ci.yml/badge.svg)](https://github.com/thomasjv799/DropHunter/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Dashboard setup](docs/dashboard.md) · [Tracker operations](docs/operations.md) · [Issues](https://github.com/thomasjv799/DropHunter/issues)
+[Quick start](#quick-start) · [Dashboard setup](docs/dashboard.md) · [Hosting](docs/hosting.md) · [Tracker operations](docs/operations.md) · [Issues](https://github.com/thomasjv799/DropHunter/issues)
 
 ![DropHunter dashboard showing a selected game's price history and a searchable, paginated watchlist](docs/images/dashboard.jpg)
 
@@ -17,20 +17,30 @@ set a target in INR, and get notified when the price qualifies.
 ## What you can do
 
 - **Manage your watchlist:** search, filter, sort, and paginate games; add a confirmed PC match, edit its target, or remove it. The web app permits up to 100 tracked games per user.
-- **Explore prices:** select a game for its 7-, 30-, or 90-day history. See the store and timestamp behind each observation, with stale prices and history gaps shown explicitly.
+- **Explore prices:** see each price's distance from your target in the list, then inspect 7, 30, or 90 days of checks with the recorded low, average, and discount. Stale prices and gaps are shown explicitly.
+- **Manage watches:** change a watch's target or stop tracking it on the web, and see watch alerts beside game alerts.
+- **Know when checks stop:** the overview warns when scheduled checks are overdue or had errors.
+- **Work your way:** light and dark themes, a command palette (Cmd/Ctrl+K), a phone layout, and CSV export.
 - **Get deal alerts:** scheduled checks send Discord DMs, with optional per-user email. Use a custom target or the provider's historical low. Alerts still send when AI commentary is unavailable.
 - **Use natural language:** manage games and Swiss Time House watches through an approved Discord DM conversation, with per-user memory.
-- **Keep access private:** Google sign-in requires owner approval and an explicit link to the user's Discord watchlist. Users only access their own records.
-- **Run where it fits:** game checks run on GitHub-hosted or self-hosted runners; the dashboard and bot deploy independently.
+- **Keep access private:** Google sign-in requires owner approval and an explicit link to the user's Discord watchlist. Users only access their own records. An optional test SSO provider shows the flow for a future identity provider and opens sample data only.
+- **Run where it fits:** game checks run on GitHub-hosted or self-hosted runners; the dashboard and bot deploy independently, to AWS, Cloudflare (dashboard only), or a home server with [one command](docs/hosting.md).
 
 ## Screenshots
 
 <details>
-<summary>Google sign-in and account approval</summary>
+<summary>Phone layout</summary>
 
-![DropHunter sign-in screen with Google login and approved-member access](docs/images/sign-in.jpg)
+<img src="docs/images/phone.jpg" width="320" alt="DropHunter on a phone in dark mode, with a game's price history in a bottom sheet" />
 
-The screen shows the current unconfigured local state. Live sign-in requires Google OAuth
+</details>
+
+<details>
+<summary>Sign-in</summary>
+
+![DropHunter sign-in screen with Google, SSO, and sample data options](docs/images/sign-in.jpg)
+
+The screen shows a local server with test SSO on and Google not yet configured. Live sign-in requires Google OAuth
 credentials, Supabase provider setup, and an approved account mapping. The demo needs none of these.
 
 </details>
@@ -75,7 +85,7 @@ Game checks are scheduled every 12 hours at **00:00 and 12:00 UTC**; GitHub can 
 GitHub Actions does not host the interactive dashboard or keep the conversational bot online.
 
 **Current scope:** PC games are supported. [PS5 tracking](https://github.com/thomasjv799/DropHunter/issues/13)
-awaits a suitable pricing provider. The web dashboard lists watches; watch creation and conversational
+awaits a suitable pricing provider. The web dashboard manages existing watches; adding watches and conversational
 chat remain in the bot. [Live dashboard activation](https://github.com/thomasjv799/DropHunter/issues/11)
 is tracked separately from the implemented UI.
 
@@ -128,17 +138,19 @@ Never use a production database for tests.
 
 | Path | Purpose |
 |---|---|
-| [`frontend/`](frontend/) | Vite dashboard, Supabase sign-in, browser tests |
+| [`frontend/`](frontend/) | React and Tailwind dashboard, sign-in, browser tests |
 | [`web/`](web/) | Flask API, scoped queries, owner approval CLI |
 | [`bot/`](bot/) · [`ai/`](ai/) | Discord commands, LangGraph conversations, AI providers |
 | [`cron/`](cron/) · [`utils/`](utils/) | Scheduled checks, price sources, notifications |
 | [`db/`](db/) · [`supabase/migrations/`](supabase/migrations/) | Database clients, schemas, additive migrations |
+| [`infra/`](infra/) | Deploy command for AWS, Cloudflare, and self-hosting |
 | [`tests/`](tests/) | Python and PostgreSQL integration tests |
 | [`Dockerfile.web`](Dockerfile.web) · [`Dockerfile`](Dockerfile) | Independent web and bot images |
 
 ## Documentation
 
 - [Dashboard setup, Google sign-in, approvals, deployment, and rollback](docs/dashboard.md)
+- [Hosting on AWS, Cloudflare, or a home server](docs/hosting.md)
 - [Discord commands, cloud scheduling, notifications, and home-server recovery](docs/operations.md)
-- [Dashboard design and security requirements](docs/superpowers/specs/2026-09-26-dashboard-design.md)
+- [Dashboard revamp design](docs/superpowers/specs/2026-12-24-dashboard-revamp-design.md) and [original security requirements](docs/superpowers/specs/2026-09-26-dashboard-design.md)
 - [Open issues and planned improvements](https://github.com/thomasjv799/DropHunter/issues)

@@ -18,6 +18,7 @@ downloads/
 eggs/
 .eggs/
 lib/
+!frontend/src/lib/
 lib64/
 parts/
 sdist/
@@ -182,3 +183,16 @@ frontend/test-results/
 frontend/playwright-report/
 web/static/*
 supabase/.temp/
+
+# Hosting (infra/)
+infra/*.env
+infra/aws/.terraform/
+infra/aws/*.tfstate*
+infra/aws/*.tfplan
+infra/aws/*.tfvars
+infra/aws/backend.hcl
+infra/aws/backend_override.tf
+infra/cloudflare/node_modules/
+infra/cloudflare/.wrangler/
+infra/cloudflare/.dev.vars*
+infra/cloudflare/wrangler.deploy.json

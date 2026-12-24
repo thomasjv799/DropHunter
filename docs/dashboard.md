@@ -7,10 +7,11 @@ The web service is independent of the Discord bot. GitHub Actions continues chec
 - Google OAuth via Supabase, followed by explicit owner approval.
 - Server-paginated game search, filters, sorting, targets, and additions (100-game web limit).
 - Selected-game 7/30/90-day charts with exact timestamps/stores and visible observation gaps.
-- Watch list, recent game alerts, notification email preferences, sign out.
+- Watch targets and removal, game and watch alerts, check status, CSV export, notification email, themes, sign out.
+- Optional test SSO sign-in (`SSO_MODE=dummy`) that opens sample data only.
 - Separate in-memory demo with 100 sample games, requiring no credentials.
 
-PS5 tracking remains issue #13. Watch additions still use the existing bot; this first web release lists watches. Web chat is not included. Charts show recorded best-store prices, not complete historical/all-time pricing. Prices older than 24 hours are marked stale. Summary “at target” counts use the last observation, which may be stale, and exclude historical-low trackers without explicit targets.
+PS5 tracking remains issue #13. Watch additions still use the existing bot; the web can change or remove existing ones. Web chat is not included. Charts show recorded best-store prices, not complete historical/all-time pricing. Prices older than 24 hours are marked stale. Summary “at target” counts use the last observation, which may be stale, and exclude historical-low trackers without explicit targets.
 
 ## Architecture
 
@@ -57,6 +58,7 @@ Set these in the deployment environment or an uncommitted `.env`:
 | `WEB_SECRET_KEY` | At least 32 random characters; signs expiring game selections, same value across workers |
 | `OWNER_ID` | Existing owner Discord ID |
 | `ITAD_API_KEY` | Game search key |
+| `SSO_MODE` | Empty (off) or `dummy`; see [Test SSO](#test-sso) |
 
 The web service does not need the Discord bot token or AI keys. It stores email preferences; the existing scheduler needs Resend credentials to deliver email. Generate the signing secret with `python -c 'import secrets; print(secrets.token_urlsafe(48))'` and save it privately.
 
@@ -95,9 +97,18 @@ Users can click **Check approval again** after approval. Revocation blocks subse
 
 Reference: [Supabase Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google).
 
+## Test SSO
+
+Set `SSO_MODE=dummy` and `WEB_SECRET_KEY` to show **Continue with SSO**. It performs a real start → redirect → callback round trip, but it does not check who anyone is: any well-formed email is accepted. For that reason its sessions reach `GET /api/me` and nothing else. The server refuses them on every data endpoint before touching the database, and the browser shows the sample workspace. Any other `SSO_MODE` value, or a short secret, leaves SSO off.
+
+To add a real provider, implement the interface in `web/sso.py` (`start`, `callback`, `verify`), return the provider's URL from `start`, and enforce one-time codes in `callback`. Then decide how its verified identities map to `dashboard.accounts`, and only then lift the sample-data restriction in `web/app.py`. The browser code already follows whatever URL `start` returns.
+
 ## Production hosting
 
-Build with `docker build -f Dockerfile.web -t drophunter-web .` and deploy behind an HTTPS reverse proxy on port 8080. The container runs as a non-root user with Gunicorn. Configure health checks against `/healthz`; this is process liveness, not database readiness. No cloud host or paid resources are created by the repository.
+For AWS, Cloudflare, or a home server, use the deploy command in [hosting](hosting.md). To run the image yourself:
+
+
+Build with `docker build -f Dockerfile.web -t drophunter-web .` and deploy behind an HTTPS reverse proxy on port 8080. The container runs as a non-root user with Gunicorn. Configure health checks against `/healthz`; this is process liveness, not database readiness. Nothing is created in a cloud account until you run a deploy.
 
 The API applies a basic per-process limit of 120 authenticated requests/minute/account. Put a shared rate limit at the reverse proxy for internet deployment, particularly before Supabase token verification and game-search calls. The process-local limiter is not a global abuse-prevention service. Search makes one bounded ITAD request; sweeps retain retry behavior. Tokens are kept by the Supabase browser client, so maintain the bundled-script CSP and do not add untrusted scripts. Configure Google as the only enabled sign-in method for dashboard users; approval remains required regardless of provider configuration.
 

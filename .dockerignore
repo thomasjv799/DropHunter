@@ -18,3 +18,5 @@ tests/
 docs/
 .DS_Store
 .worktrees/
+infra/
+**/*.env

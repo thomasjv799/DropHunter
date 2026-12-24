@@ -15,9 +15,12 @@ ai/           # AIProvider ABC + Groq and Gemini provider implementations
 bot/          # Discord bot client and tool function definitions
 cron/         # Background price sweep daemon (price_check.py)
 db/           # Supabase client and schema.sql (game + watch tables, chat memory)
+frontend/     # React + TypeScript + Tailwind dashboard (Vite), Playwright e2e
+infra/        # `infra/deploy <aws|cloudflare|selfhosted> <plan|up|down|status>`
 docs/         # Architectural specs and roadmap plans
 tests/        # Pytest unit tests
 utils/        # ITAD API helpers, Swiss Time House watch fetcher (watches.py), Discord webhook utilities
+web/          # Flask dashboard API, auth, SSO seam, scoped queries
 main.py       # Discord bot entrypoint
 pyproject.toml
 ```
@@ -37,6 +40,11 @@ pytest
 # Run a single test
 pytest tests/path/to/test_file.py::test_function_name
 
+# Dashboard: unit tests, type check and build, browser tests
+npm --prefix frontend test
+npm --prefix frontend run build
+npm --prefix frontend run test:e2e
+
 # Lint
 ruff check .
 
@@ -49,6 +57,8 @@ ruff format .
 - **Entry point:** `main.py` starts the Discord bot, which listens for user messages and dispatches them to the AI layer.
 - **AI layer (`ai/`):** `AIProvider` is an abstract base class. `groq_provider.py` implements Groq/Llama-3 tool calling with a self-healing fallback for malformed LLM responses. `gemini_provider.py` is an alternative provider.
 - **Bot layer (`bot/`):** Discord bot client (`bot/client.py`) handles events. It is **DM-only** and gates every message through `is_user_allowed(author.id)` (owner via `OWNER_ID`, or a row in `allowed_users`); owner-only slash commands `/allow`, `/revoke`, `/listusers` manage access. `bot/functions.py` defines the tools exposed to the LLM — game tools (`add_game`, `list_games`, `get_current_price`, `get_recent_deals`) and watch tools (`add_watch`, `list_watches`, `get_watch_price`, `set_watch_target`, `remove_watch`). Every tool takes `user_id` as its first argument; `dispatch(name, args, user_id)` injects the caller's id server-side (the LLM never supplies it).
+- **Dashboard (`web/`, `frontend/`):** Flask API plus a React app built into `web/static`. The CSP forbids inline and injected styles, so overlays use native `<dialog>` instead of Radix; keep it that way. Colours are `light-dark()` tokens in `frontend/src/styles.css`. Green means "at target" only. Google sign-in goes through Supabase and owner approval. `SSO_MODE=dummy` sessions are refused by every data endpoint; never map them to a real account. See `docs/dashboard.md`.
+- **Hosting (`infra/`):** three separate targets behind one deploy command and one environment file. See `docs/hosting.md`.
 - **Database (`db/`):** Local homelab Postgres (`homelab` DB, `drophunter` schema) via psycopg2 in `db/client.py`. Game tables: `games`, `price_history`, `notifications_log`. Watch tables: `watches`, `watch_price_history`, `watch_notifications_log`. Chat memory (`chat_messages`, `chat_summary`) and the access allowlist (`allowed_users`). All tables are schema-qualified (`drophunter.*`). `games`/`watches` carry a `user_id` owner column (composite-unique per user: `(user_id, itad_id)`, `(user_id, swisstimehouse_url)`). Schema DDL lives in `db/migrations/001_drophunter_schema.sql`. Supabase is a cold backup only — synced every 3 days by `cron/supabase_backup.py`.
 - **Scheduler (`cron/`):** `cron/price_check.py` runs the price sweep — `process_game` sweeps tracked games (compares against historical lows) and `process_watch` sweeps tracked watches (compares the lowest available price against the watch's required target). Both DM the owning user (`send_dm`) with AI commentary, skipping rows whose owner is no longer permitted. The entrypoint accepts `--games`/`--watches` flags (no flag = both). Sweeps run every 12h via two GitHub Actions workflows: `price_check.yml` (`--games`, GitHub-hosted runner) and `watch_check.yml` (`--watches`, **self-hosted runner on the Mac mini** — Swiss Time House's Cloudflare blocks GitHub's datacenter IPs, so the watch sweep must run from a residential IP).
 - **Notifications (`utils/`):** `utils/discord.py` `send_dm(user_id, message)` DMs a user via the bot token + Discord REST (open DM channel → post). `utils/itad.py` wraps the ITAD v3 API (`IN` region, INR). `utils/watches.py` fetches Swiss Time House product pages via `cloudscraper` (Cloudflare bypass) and parses the embedded `schema.org` Product JSON-LD into `{name, brand, reference, price}`.
