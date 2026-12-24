@@ -5,7 +5,7 @@ import {
   Plus,
   Search,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { useMedia, useQuery } from "../lib/hooks.ts";
 import { ago, checkHealth, formatMoney, priceStatus } from "../lib/model.ts";
 import type { CheckStatus, Game, GamePage, Summary } from "../lib/types.ts";
@@ -22,7 +22,7 @@ import {
   StatusBadge,
   TargetRail,
 } from "./bits.tsx";
-import { useWorkspace } from "./context.ts";
+import { useRestoreFocus, useWorkspace } from "./context.ts";
 import { GameDetail } from "./GameDetail.tsx";
 
 const LIMIT = 10;
@@ -34,7 +34,7 @@ export function Overview({
   onTrack,
 }: {
   selection: Selection;
-  onSelect: (selection: Selection) => void;
+  onSelect: Dispatch<SetStateAction<Selection>>;
   onTrack: () => void;
 }) {
   const { call, version } = useWorkspace(),
@@ -45,12 +45,13 @@ export function Overview({
     [sort, setSort] = useState("name"),
     [page, setPage] = useState(1);
   useEffect(() => {
+    if (text === query) return;
     const timer = setTimeout(() => {
       setQuery(text);
       setPage(1);
     }, 250);
     return () => clearTimeout(timer);
-  }, [text]);
+  }, [text, query]);
   const summary = useQuery<Summary>(call, "/summary", version).data,
     list = useQuery<GamePage>(
       call,
@@ -73,9 +74,17 @@ export function Overview({
   }, [list.data, page]);
   // Wide screens always have room for a detail; phones open it on request.
   useEffect(() => {
-    if (wide && !selection && items.length)
+    // While reloading, the first row may be the game that was just removed.
+    if (wide && !selection && !list.loading && items.length)
       onSelect({ game: items[0], open: false });
-  }, [wide, selection, items, onSelect]);
+  }, [wide, selection, items, list.loading, onSelect]);
+  // The sheet belongs to this visit and this width; it must not reappear later.
+  useEffect(() => {
+    const close = () => onSelect((s) => (s?.open ? { ...s, open: false } : s));
+    if (wide) close();
+    return close;
+  }, [wide, onSelect]);
+  useRestoreFocus(list.data);
 
   const selected = selection?.game,
     count = (n?: number) =>
@@ -86,7 +95,9 @@ export function Overview({
     <GameDetail
       key={selected.id}
       game={items.find((g) => g.id === selected.id) ?? selected}
-      onRemoved={() => onSelect(null)}
+      onRemoved={() =>
+        onSelect((s) => (s?.game.id === selected.id ? null : s))
+      }
     />
   );
   return (
@@ -250,7 +261,7 @@ export function Overview({
           <Sheet
             open={!!selection?.open}
             onClose={() =>
-              selection && onSelect({ game: selection.game, open: false })
+              onSelect((s) => s && { game: s.game, open: false })
             }
             label="Game details"
           >
@@ -277,7 +288,7 @@ function GameRow({
       <button
         type="button"
         aria-label={game.title}
-        aria-describedby={"game-" + game.id}
+        aria-describedby={`price-${game.id} game-${game.id}`}
         aria-pressed={selected}
         onClick={onSelect}
         className={cn(
@@ -286,7 +297,10 @@ function GameRow({
         )}
       >
         <span className="truncate font-medium">{game.title}</span>
-        <span className="text-right font-semibold tabular-nums">
+        <span
+          id={"price-" + game.id}
+          className="text-right font-semibold tabular-nums"
+        >
           {game.price == null ? "—" : formatMoney(game.price)}
         </span>
         <span
@@ -294,7 +308,10 @@ function GameRow({
           className="flex min-w-0 items-center gap-2 text-sm text-muted"
         >
           {status === "watching" ? (
-            <span className="truncate">{game.store}</span>
+            <span className="truncate">
+              {game.store}
+              <span className="sr-only">, </span>
+            </span>
           ) : (
             <StatusBadge status={status} />
           )}

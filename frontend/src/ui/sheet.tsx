@@ -92,7 +92,7 @@ export function Sheet({
     const [t0, y0] = d.track[0],
       elapsed = e.timeStamp - t0,
       velocity = elapsed > 0 ? ((e.clientY - y0) / elapsed) * 1000 : 0;
-    if (y.current + project(velocity) > ref.current!.offsetHeight / 2)
+    if (!open || y.current + project(velocity) > ref.current!.offsetHeight / 2)
       leave(velocity);
     else settle(0, velocity);
   };

@@ -13,6 +13,8 @@ import {
   useMemo,
   useState,
   useSyncExternalStore,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import type { Call } from "../lib/types.ts";
 import { Button } from "../ui/button.tsx";
@@ -20,7 +22,7 @@ import { cn } from "../ui/cn.ts";
 import { Segmented } from "../ui/segmented.tsx";
 import { useToasts } from "../ui/toast.tsx";
 import { Brand } from "./SignIn.tsx";
-import { Workspace, type RemoveItem, type TargetItem } from "./context.ts";
+import { Workspace, type CloseItem, type RemoveItem, type TargetItem } from "./context.ts";
 import { RemoveDialog, TargetDialog, TrackDialog } from "./dialogs.tsx";
 import { Overview, type Selection } from "./Overview.tsx";
 import { Palette } from "./Palette.tsx";
@@ -45,6 +47,11 @@ const go = (page: Page) => {
   location.hash = page;
   scrollTo(0, 0);
 };
+
+const closeItem =
+  <T,>(set: Dispatch<SetStateAction<T | null>>): CloseItem<T> =>
+  (item) =>
+    set((shown) => (!item || shown === item ? null : shown));
 
 export function WorkspaceView({
   call,
@@ -182,8 +189,8 @@ export function WorkspaceView({
         initial={track.title}
         onClose={() => setTrack((t) => ({ ...t, open: false }))}
       />
-      <TargetDialog item={target} onClose={() => setTarget(null)} />
-      <RemoveDialog item={removal} onClose={() => setRemoval(null)} />
+      <TargetDialog item={target} onClose={closeItem(setTarget)} />
+      <RemoveDialog item={removal} onClose={closeItem(setRemoval)} />
       <Palette
         open={palette}
         onClose={() => setPalette(false)}

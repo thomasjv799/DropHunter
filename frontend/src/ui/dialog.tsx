@@ -27,7 +27,7 @@ export function Dialog({
       onClose={onClose}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       className={cn(
-        "modal m-auto w-[min(26rem,calc(100vw-2rem))] rounded-3xl bg-surface text-ink shadow-lift",
+        "modal m-auto [overflow-wrap:anywhere] w-[min(26rem,calc(100vw-2rem))] rounded-3xl bg-surface text-ink shadow-lift",
         className,
       )}
     >

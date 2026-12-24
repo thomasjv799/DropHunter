@@ -15,7 +15,7 @@ import {
   StatusBadge,
   TargetRail,
 } from "./bits.tsx";
-import { useWorkspace } from "./context.ts";
+import { useRestoreFocus, useWorkspace } from "./context.ts";
 import { Checks } from "./Overview.tsx";
 
 const Heading = ({
@@ -40,6 +40,7 @@ export function Watches() {
       "/watches",
       version,
     );
+  useRestoreFocus(data);
   return (
     <>
       <Heading title="Watches">

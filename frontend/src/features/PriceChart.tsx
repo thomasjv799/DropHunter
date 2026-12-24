@@ -11,7 +11,6 @@ import type { Point } from "../lib/types.ts";
 const HEIGHT = 220,
   TOP = 14,
   BOTTOM = 26,
-  LEFT = 52,
   RIGHT = 12;
 const day = (time: number) =>
   new Date(time).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
@@ -47,9 +46,10 @@ export function PriceChart({
     range = target == null ? prices : [...prices, target],
     axis = ticks(Math.min(...range), Math.max(...range)),
     low = axis[0],
-    high = axis.at(-1)!;
+    high = axis.at(-1)!,
+    left = 16 + 6.6 * Math.max(...axis.map((v) => formatMoney(v).length));
   const x = (time: number) =>
-      LEFT + ((time - start) / (end - start)) * (width - LEFT - RIGHT),
+      left + ((time - start) / (end - start)) * (width - left - RIGHT),
     y = (value: number) =>
       HEIGHT -
       BOTTOM -
@@ -58,7 +58,9 @@ export function PriceChart({
     py = (p: Point) => y(Number(p.price));
 
   // Keep the target's name on the side the price line leaves free.
-  const labelBelow = target != null && Math.min(...prices) >= target;
+  const nearLabel = points.filter((p) => px(p) < left + 90),
+    labelBelow =
+      target != null && nearLabel.every((p) => Number(p.price) >= target);
 
   const locate = (e: PointerEvent) => {
     const at = e.clientX - box.current!.getBoundingClientRect().left;
@@ -107,11 +109,11 @@ export function PriceChart({
             {axis.map((value) => (
               <g key={value}>
                 <path
-                  d={`M${LEFT} ${y(value)}H${width - RIGHT}`}
+                  d={`M${left} ${y(value)}H${width - RIGHT}`}
                   className="stroke-line"
                 />
                 <text
-                  x={LEFT - 8}
+                  x={left - 8}
                   y={y(value) + 4}
                   textAnchor="end"
                   className="fill-muted"
@@ -120,7 +122,7 @@ export function PriceChart({
                 </text>
               </g>
             ))}
-            <text x={LEFT} y={HEIGHT - 6} className="fill-muted">
+            <text x={left} y={HEIGHT - 6} className="fill-muted">
               {day(start)}
             </text>
             <text
@@ -134,13 +136,13 @@ export function PriceChart({
             {target != null && (
               <>
                 <path
-                  d={`M${LEFT} ${y(target)}H${width - RIGHT}`}
+                  d={`M${left} ${y(target)}H${width - RIGHT}`}
                   strokeWidth={1.5}
                   strokeDasharray="6 4"
                   className="stroke-muted"
                 />
                 <text
-                  x={LEFT + 4}
+                  x={left + 4}
                   y={y(target) + (labelBelow ? 14 : -6)}
                   className="fill-ink font-medium"
                   stroke="var(--surface)"

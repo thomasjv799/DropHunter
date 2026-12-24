@@ -70,11 +70,12 @@ function Commands({
     const timer = setTimeout(() => setQuery(term), 120);
     return () => clearTimeout(timer);
   }, [term]);
-  const found = useQuery<GamePage>(
-    call,
-    query ? "/games?" + new URLSearchParams({ q: query, limit: "6" }) : null,
-    version,
-  );
+  const path =
+      query && "/games?" + new URLSearchParams({ q: query, limit: "6" }),
+    found = useQuery<GamePage>(call, path || null, version),
+    settled = !term || (query === term && !found.loading),
+    // Enter pressed before the answer arrives waits for it.
+    [deferred, setDeferred] = useState(false);
   const actions: Command[] = [
     ["Games", Gamepad2, () => onPage("games")],
     ["Watches", Watch, () => onPage("watches")],
@@ -89,7 +90,8 @@ function Commands({
     icon: icon as LucideIcon,
     run: run as () => void,
   }));
-  const games = (term && query === term && found.data?.items) || [];
+  const games =
+    (term && settled && found.path === path && found.data?.items) || [];
   const commands: Command[] = [
     ...games.map((game) => ({
       id: game.id,
@@ -121,9 +123,13 @@ function Commands({
       setIndex((at + step + commands.length) % commands.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      choose(commands[at]);
+      if (settled || at > 0) choose(commands[at]);
+      else setDeferred(true);
     }
   };
+  useEffect(() => {
+    if (deferred && settled) choose(commands[at]);
+  }, [deferred, settled]);
   return (
     <>
       <input
@@ -139,6 +145,7 @@ function Commands({
         onChange={(e) => {
           setText(e.target.value);
           setIndex(0);
+          setDeferred(false);
         }}
         onKeyDown={key}
         className="h-14 w-full border-b border-line bg-transparent px-5 text-lg outline-none placeholder:text-muted"

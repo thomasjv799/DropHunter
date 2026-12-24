@@ -6,15 +6,17 @@ import { Dialog } from "../ui/dialog.tsx";
 import { Field } from "../ui/field.tsx";
 import {
   useWorkspace,
+  type CloseItem,
   type RemoveItem,
   type TargetItem,
 } from "./context.ts";
 
-/** Keeps the last content mounted so a closing dialog doesn't empty itself. */
+/** Keeps the last content while a dialog closes; each opening gets a fresh key. */
 function useLast<T>(value: T | null) {
-  const last = useRef(value);
-  if (value) last.current = value;
-  return value ?? last.current;
+  const last = useRef({ item: null as T | null, key: 0 });
+  if (value && value !== last.current.item)
+    last.current = { item: value, key: last.current.key + 1 };
+  return last.current;
 }
 function useSubmit(action: () => Promise<void>) {
   const [error, setError] = useState<string | null>(null),
@@ -42,16 +44,16 @@ export function TargetDialog({
   onClose,
 }: {
   item: TargetItem | null;
-  onClose: () => void;
+  onClose: CloseItem<TargetItem>;
 }) {
-  const shown = useLast(item);
+  const { item: shown, key } = useLast(item);
   return (
-    <Dialog open={!!item} onClose={onClose} title="Edit target">
+    <Dialog open={!!item} onClose={() => onClose()} title="Edit target">
       {shown && (
         <TargetForm
-          key={shown.path + shown.target}
+          key={key}
           item={shown}
-          onClose={onClose}
+          onClose={() => onClose(shown)}
         />
       )}
     </Dialog>
@@ -123,24 +125,38 @@ export function RemoveDialog({
   onClose,
 }: {
   item: RemoveItem | null;
-  onClose: () => void;
+  onClose: CloseItem<RemoveItem>;
 }) {
-  const shown = useLast(item),
-    { call, notify, refresh } = useWorkspace();
-  const { run, busy, error, setError } = useSubmit(async () => {
-    await call(shown!.path, { method: "DELETE" });
-    shown!.onRemoved?.();
-    notify(`${shown!.name} removed`);
-    refresh();
-    onClose();
-  });
-  useEffect(() => setError(null), [item]);
+  const { item: shown, key } = useLast(item);
   return (
     <Dialog
       open={!!item}
-      onClose={onClose}
+      onClose={() => onClose()}
       title={`Remove ${shown?.name ?? ""}?`}
     >
+      {shown && (
+        <RemoveForm key={key} item={shown} onClose={() => onClose(shown)} />
+      )}
+    </Dialog>
+  );
+}
+function RemoveForm({
+  item,
+  onClose,
+}: {
+  item: RemoveItem;
+  onClose: () => void;
+}) {
+  const { call, notify, refresh } = useWorkspace();
+  const { run, busy, error } = useSubmit(async () => {
+    await call(item.path, { method: "DELETE" });
+    item.onRemoved?.();
+    notify(`${item.name} removed`);
+    refresh();
+    onClose();
+  });
+  return (
+    <>
       <p className="mt-2 text-muted">
         This stops tracking and permanently deletes its recorded price history.
       </p>
@@ -157,7 +173,7 @@ export function RemoveDialog({
           {busy ? "Removing…" : "Remove"}
         </Button>
       </div>
-    </Dialog>
+    </>
   );
 }
 
@@ -170,13 +186,18 @@ export function TrackDialog({
   initial: string;
   onClose: () => void;
 }) {
-  const [session, setSession] = useState(0);
+  const [session, setSession] = useState(0),
+    current = useRef(0);
   useEffect(() => {
-    if (open) setSession((n) => n + 1);
+    if (open) setSession(++current.current);
   }, [open]);
   return (
     <Dialog open={open} onClose={onClose} title="Track a PC game">
-      <TrackForm key={session} initial={initial} onClose={onClose} />
+      <TrackForm
+        key={session}
+        initial={initial}
+        onClose={() => session === current.current && onClose()}
+      />
     </Dialog>
   );
 }

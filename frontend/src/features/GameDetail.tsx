@@ -49,6 +49,9 @@ export function GameDetail({
             {formatMoney(inspected?.price ?? game.price)}
           </p>
           <p className="mt-1 min-h-5 text-sm text-muted" aria-live="polite">
+            {inspected && (
+              <span className="sr-only">{formatMoney(inspected.price)}, </span>
+            )}
             {inspected
               ? `${inspected.store} · ${moment(inspected.fetched_at)}`
               : game.fetched_at
@@ -135,7 +138,7 @@ export function GameDetail({
 
       {facts && (
         <>
-          <dl className="mt-4 grid grid-cols-3 gap-4 border-t border-line pt-4">
+          <dl className="mt-4 grid grid-cols-3 gap-4 border-t [overflow-wrap:anywhere] border-line pt-4">
             <Fact label={`${shownDays}-day low`} value={formatMoney(facts.low.price)}>
               {facts.atLow ? "Matches the latest price" : facts.low.store}
             </Fact>

@@ -85,6 +85,7 @@ export function App() {
 
   useEffect(() => {
     let current = true;
+    const started = generation.current;
     const params = new URLSearchParams(location.search);
     (async () => {
       const config = await getConfig();
@@ -104,7 +105,6 @@ export function App() {
           },
         }));
       }
-      const started = generation.current;
       if (params.has("sso_code")) {
         history.replaceState(null, "", "/");
         await finishSso(params);
@@ -128,6 +128,8 @@ export function App() {
       const { data, error } = await auth.current.auth.getSession();
       if (location.search) history.replaceState(null, "", "/" + location.hash);
       if (error) throw error;
+      if (!data.session && (params.has("error") || params.has("code")))
+        throw new Error("Google sign-in didn’t finish. Please try again.");
       if (data.session && current && started === generation.current)
         await openGoogle();
     })()

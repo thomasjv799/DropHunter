@@ -32,7 +32,7 @@ test.describe("desktop", () => {
     await region.focus();
     await page.keyboard.press("Home");
     const first = await page.locator("article p[aria-live]").textContent();
-    expect(first).toMatch(/^(Steam|GOG) · /);
+    expect(first).toMatch(/^₹[\d,]+, (Steam|GOG) · /);
     await page.keyboard.press("End");
     await expect(page.locator("article p[aria-live]")).not.toHaveText(first);
   });
