@@ -118,7 +118,7 @@ export function Sheet({
         onPointerMove={track}
         onPointerUp={up}
         onPointerCancel={up}
-        className="flex shrink-0 cursor-grab touch-none items-center justify-center pt-3 pb-4"
+        className="flex shrink-0 cursor-grab touch-none justify-center pt-3 pb-10"
       >
         <span aria-hidden className="h-1.5 w-10 rounded-full bg-line" />
         <button

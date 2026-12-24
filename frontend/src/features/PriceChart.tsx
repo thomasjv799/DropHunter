@@ -57,6 +57,9 @@ export function PriceChart({
   const px = (p: Point) => x(Date.parse(p.fetched_at)),
     py = (p: Point) => y(Number(p.price));
 
+  // Keep the target's name on the side the price line leaves free.
+  const labelBelow = target != null && Math.min(...prices) >= target;
+
   const locate = (e: PointerEvent) => {
     const at = e.clientX - box.current!.getBoundingClientRect().left;
     let best = 0;
@@ -138,7 +141,7 @@ export function PriceChart({
                 />
                 <text
                   x={LEFT + 4}
-                  y={y(target) - 5}
+                  y={y(target) + (labelBelow ? 14 : -6)}
                   className="fill-ink font-medium"
                   stroke="var(--surface)"
                   strokeWidth={4}

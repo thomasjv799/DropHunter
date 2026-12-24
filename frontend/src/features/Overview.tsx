@@ -151,6 +151,7 @@ export function Overview({
             </div>
             <div className="-mx-2 overflow-x-auto px-2 [scrollbar-width:none]">
               <Segmented
+                className="w-max min-w-full"
                 label="Filter games"
                 value={status}
                 onChange={(value) => {

@@ -59,12 +59,12 @@ export function GameDetail({
         <StatusBadge status={priceStatus(game)} />
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2 max-sm:justify-between">
         <Button onClick={() => editTarget(gameTarget(game))}>
           <Pencil aria-hidden className="size-4" />
           Edit target
         </Button>
-        <span className="mr-auto px-1 text-sm">
+        <span className="px-1 text-sm max-sm:order-first max-sm:w-full sm:mr-auto">
           {game.target_price == null ? (
             "Alerts at the historical low"
           ) : (
