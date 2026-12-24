@@ -194,6 +194,28 @@ check_json $WEB DISCORD_BOT_TOKEN AI_PROVIDER GROQ_API_KEY
 pass "aws stops the old bot completely before starting a new one"
 set_env ENABLE_BOT=false
 
+# --- Cloudflare
+set_env ENABLE_BOT=true
+run 1 cloudflare up --yes; shows "ENABLE_BOT=true is not supported on cloudflare"; [ ! -s "$LOG" ] || fail "tools ran"
+pass "cloudflare refuses the bot with an explanation"
+set_env ENABLE_BOT=false
+set_env SSO_MODE=dummy
+run 0 cloudflare plan; called "--dry-run"; not_called "docker"
+CONFIG="$REPO/infra/cloudflare/wrangler.deploy.json"
+grep -q '"pattern": "drops.example.com"' "$CONFIG" || fail "domain missing from the Wrangler config"
+grep -q '"SSO_MODE": "dummy"' "$CONFIG" || fail "SSO_MODE missing from the Wrangler config"
+if grep -q SENTINEL "$CONFIG"; then fail "secret value in the Wrangler config"; fi
+set_env SSO_MODE=
+run 0 cloudflare up --yes
+in_order "docker build" "wrangler containers push" "--secrets-file"
+if grep -q SSO_MODE "$CONFIG"; then fail "SSO_MODE should be gone once it is turned off"; fi
+# shellcheck disable=SC2046
+check_json $(node -p 'require(process.argv[1]).secrets.required.join(" ")' "$REPO/infra/cloudflare/wrangler.json")
+run 1 cloudflare down; not_called "delete"
+run 0 cloudflare down --yes; in_order "wrangler containers delete app-id" "wrangler delete"
+run 0 cloudflare status
+pass "cloudflare plan, up, down, status"
+
 # --- Everywhere
 if [ -e pwned ] || [ -n "$(find "$TMP" -name pwned)" ]; then fail "a setting was executed as code"; fi
 pass "settings are never executed"

@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "drophunter-web",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "version_metadata": { "binding": "VERSION" },
+  "durable_objects": {
+    "bindings": [{ "name": "WEB", "class_name": "DropHunterWeb" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DropHunterWeb"] }],
+  "containers": [
+    {
+      "name": "drophunter-web",
+      "class_name": "DropHunterWeb",
+      "image": "../../Dockerfile.web",
+      "image_build_context": "../..",
+      "instance_type": "basic",
+      "max_instances": 3
+    }
+  ],
+  "secrets": {
+    "required": [
+      "DATABASE_URL",
+      "DB_SCHEMA",
+      "SUPABASE_URL",
+      "SUPABASE_PUBLISHABLE_KEY",
+      "WEB_SECRET_KEY",
+      "OWNER_ID",
+      "ITAD_API_KEY"
+    ]
+  }
+}
