@@ -79,6 +79,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.17.3'
+          terraform_wrapper: false
       - name: Lint and test the deploy command
         run: |
           shellcheck -x infra/deploy infra/targets/*.sh infra/tests/*.sh
@@ -88,3 +92,10 @@ jobs:
           infra/deploy selfhosted plan --env-file infra/tests/fixture.env
           { cat infra/tests/fixture.env; echo SELFHOSTED_MODE=tunnel; echo ENABLE_BOT=true; } > "$RUNNER_TEMP/tunnel.env"
           infra/deploy selfhosted plan --env-file "$RUNNER_TEMP/tunnel.env"
+      - name: AWS Terraform
+        working-directory: infra/aws
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+          terraform test

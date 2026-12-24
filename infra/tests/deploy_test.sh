@@ -108,6 +108,17 @@ in_order() { # Each call appears after the previous one.
     after=$line
   done
 }
+check_json() {
+  grep -q '^-rw-------' "$CAPTURE/mode" || fail "the secret file must be private"
+  python3 -I - "$CAPTURE/secret.json" "$@" <<'P' || fail "the secret JSON is wrong"
+import json, sys
+values = json.load(open(sys.argv[1]))
+assert set(values) == set(sys.argv[2:]), sorted(values)
+assert values["DATABASE_URL"] == "postgresql://app:SENTINEL%40=&$HOME$$x@db.example.com:5432/app?sslmode=require"
+assert values["WEB_SECRET_KEY"] == "SENTINEL '=&$PATH $(touch pwned) `touch pwned` \\n \\ \" # % 0123456789"
+assert values["OWNER_ID"] == "123456789"
+P
+}
 
 # --- Settings
 run 1 nowhere plan; shows "Choose a target"
@@ -154,6 +165,33 @@ called "--profile public --profile bot up"
 grep -qx 'DISCORD_BOT_TOKEN=SENTINEL-discord' "$CAPTURE/bot.env" || fail "bot token missing"
 if grep -q DISCORD "$CAPTURE/web.env"; then fail "the web container was given the bot token"; fi
 pass "selfhosted runs the bot when asked"
+set_env ENABLE_BOT=false
+
+# --- AWS
+WEB="DATABASE_URL DB_SCHEMA SUPABASE_URL SUPABASE_PUBLISHABLE_KEY WEB_SECRET_KEY OWNER_ID ITAD_API_KEY"
+printf "ACM_CERTIFICATE_ARN=\n" >>"$REPO/infra/partial.env"
+run 1 aws up --env-file "$REPO/infra/partial.env"; shows "ACM_CERTIFICATE_ARN"
+run 0 aws plan; called "plan"; not_called "apply"; not_called "aws --region"
+run 1 aws up; shows "Confirmation needed"; not_called "apply"
+run 0 aws up --yes
+in_order "terraform -chdir=$REPO/infra/aws plan" "-target=aws_secretsmanager_secret.app" \
+  "docker push 1.ecr.test/drophunter-web:$SHA" "put-secret-value" "apply -input=false -auto-approve"
+called "TF_VAR_secret_version_id=new-version"
+# shellcheck disable=SC2086
+check_json $WEB
+STUB_TASK=arn:previous run 1 aws up --yes; shows "rolled back"
+run 1 aws down; not_called "destroy"
+run 0 aws down --yes; called "destroy"
+run 0 aws status
+pass "aws plan, up, down, status"
+
+set_env ENABLE_BOT=true
+run 0 aws up --yes
+in_order "docker push 1.ecr.test/drophunter-bot:$SHA" "put-secret-value" "--desired-count 0" \
+  "wait tasks-stopped --cluster stub-output --tasks arn:running-task" "apply -input=false -auto-approve"
+# shellcheck disable=SC2086
+check_json $WEB DISCORD_BOT_TOKEN AI_PROVIDER GROQ_API_KEY
+pass "aws stops the old bot completely before starting a new one"
 set_env ENABLE_BOT=false
 
 # --- Everywhere
