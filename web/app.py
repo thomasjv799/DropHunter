@@ -1,5 +1,7 @@
 """Same-origin dashboard API. Run with gunicorn 'web.app:create_app()'."""
 
+import csv
+import io
 import logging
 import math
 import os
@@ -13,7 +15,7 @@ from threading import Lock
 from uuid import UUID
 
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 from flask.json.provider import DefaultJSONProvider
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.exceptions import HTTPException
@@ -25,6 +27,7 @@ from web.sso import is_sso_token, sso_provider
 
 SSO_PATHS = ("/api/sso/start", "/api/sso/callback")
 MAX_BUCKETS = 2000
+EXPORT_COLUMNS = ("type", "title", "latest_price", "target_price", "store", "last_checked")
 
 
 class JSONProvider(DefaultJSONProvider):
@@ -64,6 +67,15 @@ def email_value(value):
 def state_value(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", value):
         raise ValueError("Invalid sign-in state.")
+    return value
+
+
+def csv_cell(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    # Spreadsheets run text that starts with these characters as a formula.
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+        return "'" + value
     return value
 
 
@@ -301,6 +313,23 @@ def create_app(repository=None, verifier=None):
     @app.get("/api/activity")
     def activity():
         return jsonify(items=repo.activity(g.user_id))
+
+    @app.get("/api/status")
+    def status():
+        return jsonify(repo.job_status())
+
+    @app.get("/api/export")
+    def export():
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(EXPORT_COLUMNS)
+        for row in repo.export(g.user_id):
+            writer.writerow([csv_cell(row[column]) for column in EXPORT_COLUMNS])
+        return Response(
+            output.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": "attachment; filename=drophunter-watchlist.csv"},
+        )
 
     @app.get("/api/settings")
     def settings():

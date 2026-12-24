@@ -39,6 +39,7 @@ def repo(request, monkeypatch):
     yield Repository()
     with conn.cursor() as cur:
         cur.execute("DELETE FROM games WHERE user_id IN (%s,%s)", (OWNER, OTHER))
+        cur.execute("DELETE FROM ops.job_runs WHERE job_name LIKE 'drophunter.%'")
         cur.execute("DELETE FROM watches WHERE user_id IN (%s,%s)", (OWNER, OTHER))
         cur.execute("DELETE FROM allowed_users WHERE user_id IN (%s,%s)", (OWNER, OTHER))
         cur.execute("DELETE FROM dashboard.accounts WHERE discord_id IN (%s,%s)", (OWNER, OTHER))
@@ -159,3 +160,67 @@ def test_activity_merges_both_kinds_newest_first(repo):
             cur.execute(game_log, (game, 300, hours))
             cur.execute(watch_log, (watch, 4500, hours))
     assert len(repo.activity(OWNER)) == 50
+
+
+def test_job_status_is_the_latest_run_of_each_sweep(repo):
+    assert repo.job_status() == {"games": None, "watches": None}
+    with repo.cursor() as cur:
+        for job, status, hours in (
+            ("drophunter.games", "ok", 1),
+            ("drophunter.games", "error", 13),
+            ("drophunter.watches", "ok", 14),
+            ("drophunter.watches", "error", 2),
+            ("drophunter.other", "ok", 0),
+        ):
+            cur.execute(
+                """INSERT INTO ops.job_runs
+                (job_name,started_at,finished_at,status,error_text,counts) VALUES
+                (%s,now()-interval '1 day',now()-%s*interval '1 hour',%s,'secret','{"n":7}')""",
+                (job, hours, status),
+            )
+    status = repo.job_status()
+    assert {k: v["status"] for k, v in status.items()} == {"games": "ok", "watches": "error"}
+    assert status["games"]["finished_at"] > status["watches"]["finished_at"]
+    assert all(set(v) == {"status", "finished_at"} for v in status.values())
+
+
+@pytest.mark.parametrize("target", ["SCHEMA ops", "TABLE ops.job_runs"])
+def test_job_status_without_the_table(repo, target):
+    old = target.split()[1].split(".")[-1]
+    with repo.cursor() as cur:
+        cur.execute(f"ALTER {target} RENAME TO {old}_away")
+    try:
+        assert repo.job_status() == {"games": None, "watches": None}
+    finally:
+        with repo.cursor() as cur:
+            cur.execute(f"ALTER {target}_away RENAME TO {old}")
+
+
+def test_export_holds_every_row_of_one_user(repo):
+    ids = [repo.add_game(OWNER, f"Game {i:03}", f"itad-{i}", None)["id"] for i in range(60)]
+    watches = [add_watch(repo, OWNER, f"Watch {i:03}") for i in range(101)]
+    repo.add_game(OTHER, "Secret", "itad-secret", 1)
+    add_watch(repo, OTHER, "Secret")
+    with repo.cursor() as cur:
+        cur.execute(
+            """INSERT INTO price_history (game_id,price,regular_price,store,fetched_at) VALUES
+            (%s,300,999,'Steam',now()),(%s,600,999,'GOG',now()-interval '1 day')""",
+            (ids[0], ids[0]),
+        )
+        cur.execute(
+            "INSERT INTO watch_price_history (watch_id,swisstimehouse_price) VALUES (%s,4500)",
+            (watches[0],),
+        )
+    rows = repo.export(OWNER)
+    assert [r["type"] for r in rows] == ["game"] * 60 + ["watch"] * 101
+    assert "Secret" not in {r["title"] for r in rows}
+    game, unchecked, watch = rows[0], rows[1], rows[60]
+    assert (game["title"], game["latest_price"], game["store"]) == ("Game 000", 300, "Steam")
+    assert game["target_price"] is None and game["last_checked"]
+    assert (unchecked["latest_price"], unchecked["store"]) == (None, None)
+    assert (watch["title"], watch["latest_price"], watch["target_price"], watch["store"]) == (
+        "Watch 000",
+        4500,
+        5000,
+        "Swiss Time House",
+    )

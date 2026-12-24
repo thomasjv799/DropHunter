@@ -1,6 +1,10 @@
 """API boundary tests: rejection must happen before any private data access."""
 
+import csv
+import io
 import time
+from datetime import datetime, timezone
+from decimal import Decimal
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -392,3 +396,56 @@ def test_foreign_or_malformed_watch_is_rejected(client):
     response = http.patch("/api/watches/1", json={"target_price": 5}, headers=BEARER)
     assert response.status_code == 400
     assert http.delete("/api/watches/1", headers=BEARER).status_code == 400
+
+
+def test_check_status(client):
+    http, repo = client
+    finished = datetime(2026, 12, 24, 6, 30, tzinfo=timezone.utc)
+    repo.job_status.return_value = {
+        "games": {"status": "ok", "finished_at": finished},
+        "watches": None,
+    }
+    assert http.get("/api/status", headers=BEARER).json == {
+        "games": {"status": "ok", "finished_at": "2026-12-24T06:30:00+00:00"},
+        "watches": None,
+    }
+
+
+def export_row(title, **values):
+    empty = dict.fromkeys(("latest_price", "target_price", "store", "last_checked"))
+    return {"type": "game", "title": title} | empty | values
+
+
+def test_export_is_a_csv_attachment(client):
+    http, repo = client
+    repo.export.return_value = [
+        export_row(
+            'Ori, "Definitive"',
+            latest_price=Decimal("299.50"),
+            target_price=Decimal("300"),
+            store="Steam",
+            last_checked=datetime(2026, 12, 24, 6, 30, tzinfo=timezone.utc),
+        ),
+        export_row("Pokémon"),
+    ]
+    response = http.get("/api/export", headers=BEARER)
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "text/csv; charset=utf-8"
+    disposition = response.headers["Content-Disposition"]
+    assert disposition == "attachment; filename=drophunter-watchlist.csv"
+    repo.export.assert_called_once_with("123456789012345678")
+    assert list(csv.reader(io.StringIO(response.data.decode(), newline=""))) == [
+        ["type", "title", "latest_price", "target_price", "store", "last_checked"],
+        ["game", 'Ori, "Definitive"', "299.50", "300", "Steam", "2026-12-24T06:30:00+00:00"],
+        ["game", "Pokémon", "", "", "", ""],
+    ]
+
+
+@pytest.mark.parametrize("lead", ["=", "+", "-", "@", "\t", "\r", "\n"])
+def test_export_neutralises_spreadsheet_formulas(client, lead):
+    http, repo = client
+    text = lead + "HYPERLINK(1)"
+    repo.export.return_value = [export_row(text, store=text)]
+    response = http.get("/api/export", headers=BEARER)
+    row = list(csv.reader(io.StringIO(response.data.decode(), newline="")))[1]
+    assert row[1] == row[4] == "'" + text

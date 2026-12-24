@@ -190,6 +190,43 @@ class Repository:
             )
             return [dict(r) for r in cur.fetchall()]
 
+    def job_status(self):
+        """Latest run of each sweep. Shared by all users, so only status and time are read."""
+        latest = {}
+        try:
+            with self.cursor() as cur:
+                cur.execute(
+                    """SELECT DISTINCT ON (job_name) job_name,status,finished_at
+                    FROM ops.job_runs WHERE job_name IN ('drophunter.games','drophunter.watches')
+                    ORDER BY job_name,finished_at DESC"""
+                )
+                for row in cur.fetchall():
+                    latest[row["job_name"]] = {
+                        "status": row["status"],
+                        "finished_at": row["finished_at"],
+                    }
+        except psycopg2.errors.UndefinedTable:
+            pass  # Databases without the notifications migration have no run records.
+        return {kind: latest.get("drophunter." + kind) for kind in ("games", "watches")}
+
+    def export(self, user):
+        with self.cursor() as cur:
+            cur.execute(
+                """SELECT 'game' AS type,g.title,h.price AS latest_price,g.target_price,h.store,
+                h.fetched_at AS last_checked FROM games g LEFT JOIN LATERAL (
+                SELECT price,store,fetched_at FROM price_history WHERE game_id=g.id
+                ORDER BY fetched_at DESC,id DESC LIMIT 1) h ON true WHERE g.user_id=%s
+                UNION ALL
+                SELECT 'watch',w.name,h.swisstimehouse_price,w.target_price,
+                CASE WHEN h.swisstimehouse_price IS NOT NULL THEN 'Swiss Time House' END,
+                h.fetched_at FROM watches w LEFT JOIN LATERAL (
+                SELECT swisstimehouse_price,fetched_at FROM watch_price_history WHERE watch_id=w.id
+                ORDER BY fetched_at DESC,id DESC LIMIT 1) h ON true WHERE w.user_id=%s
+                ORDER BY type,title""",
+                (user, user),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
     def settings(self, user):
         with self.cursor() as cur:
             cur.execute("SELECT email FROM allowed_users WHERE user_id=%s", (user,))
