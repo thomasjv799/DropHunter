@@ -65,3 +65,26 @@ jobs:
         working-directory: frontend
       - run: npm run test:e2e
         working-directory: frontend
+
+  # Static checks only: no credentials, and nothing is deployed.
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Lint and test the deploy command
+        run: |
+          shellcheck -x infra/deploy infra/targets/*.sh infra/tests/*.sh
+          infra/tests/deploy_test.sh
+      - name: Self-hosted Compose config
+        run: |
+          infra/deploy selfhosted plan --env-file infra/tests/fixture.env
+          { cat infra/tests/fixture.env; echo SELFHOSTED_MODE=tunnel; echo ENABLE_BOT=true; } > "$RUNNER_TEMP/tunnel.env"
+          infra/deploy selfhosted plan --env-file "$RUNNER_TEMP/tunnel.env"

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# One command, one settings file, three hosts. See docs/hosting.md.
+set -euo pipefail
+
+INFRA_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROOT_DIR=$(cd "$INFRA_DIR/.." && pwd)
+readonly INFRA_DIR ROOT_DIR
+
+# shellcheck source=infra/targets/common.sh
+. "$INFRA_DIR/targets/common.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: infra/deploy <aws|cloudflare|selfhosted> <plan|up|down|status> [options]
+
+  plan    Check settings and preview the deployment. Creates nothing.
+  up      Build the image for a commit and deploy it.
+  down    Remove this target's resources after confirmation. Never touches the database.
+  status  Show what is running.
+
+Options:
+  --env-file PATH  Settings file (default: infra/drophunter.env)
+  --ref COMMIT     Deploy this commit instead of HEAD (use an older one to roll back)
+  --yes            Skip confirmation prompts
+  -h, --help       Show this help
+USAGE
+}
+
+ENV_FILE="$INFRA_DIR/drophunter.env"
+REF=HEAD
+ASSUME_YES=false
+TARGET=""
+ACTION=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --yes) ASSUME_YES=true ;;
+    --env-file | --ref)
+      [ $# -ge 2 ] || die "$1 needs a value."
+      if [ "$1" = --ref ]; then REF=$2; else ENV_FILE=$2; fi
+      shift
+      ;;
+    -*) usage >&2; die "Unknown option: $1" ;;
+    *)
+      if [ -z "$TARGET" ]; then TARGET=$1
+      elif [ -z "$ACTION" ]; then ACTION=$1
+      else usage >&2; die "Unexpected argument: $1"; fi
+      ;;
+  esac
+  shift
+done
+readonly ENV_FILE REF ASSUME_YES TARGET ACTION
+
+case "$TARGET" in
+  aws | cloudflare | selfhosted) ;;
+  *) usage >&2; die "Choose a target: aws, cloudflare, or selfhosted." ;;
+esac
+case "$ACTION" in
+  plan | up | down | status) ;;
+  *) usage >&2; die "Choose an action: plan, up, down, or status." ;;
+esac
+
+# shellcheck source=/dev/null
+. "$INFRA_DIR/targets/$TARGET.sh"
+
+load_settings
+check_settings
+resolve_commit
+"target_$ACTION"
