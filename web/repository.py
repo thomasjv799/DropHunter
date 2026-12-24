@@ -162,13 +162,68 @@ class Repository:
             )
             return [dict(r) for r in cur.fetchall()]
 
+    def update_watch(self, user, watch_id, target):
+        with self.cursor() as cur:
+            cur.execute(
+                "UPDATE watches SET target_price=%s WHERE id=%s AND user_id=%s RETURNING id",
+                (target, watch_id, user),
+            )
+            return cur.fetchone() is not None
+
+    def remove_watch(self, user, watch_id):
+        with self.cursor() as cur:
+            cur.execute(
+                "DELETE FROM watches WHERE id=%s AND user_id=%s RETURNING id", (watch_id, user)
+            )
+            return cur.fetchone() is not None
+
     def activity(self, user):
         with self.cursor() as cur:
             cur.execute(
-                """SELECT g.title,n.price,n.notified_at FROM notifications_log n
+                """SELECT 'game' AS kind,g.title,n.price,n.notified_at FROM notifications_log n
               JOIN games g ON g.id=n.game_id WHERE g.user_id=%s
-              ORDER BY n.notified_at DESC LIMIT 50""",
-                (user,),
+              UNION ALL
+              SELECT 'watch',w.name,n.price,n.notified_at FROM watch_notifications_log n
+              JOIN watches w ON w.id=n.watch_id WHERE w.user_id=%s
+              ORDER BY notified_at DESC LIMIT 50""",
+                (user, user),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def job_status(self):
+        """Latest run of each sweep. Shared by all users, so only status and time are read."""
+        latest = {}
+        try:
+            with self.cursor() as cur:
+                cur.execute(
+                    """SELECT DISTINCT ON (job_name) job_name,status,finished_at
+                    FROM ops.job_runs WHERE job_name IN ('drophunter.games','drophunter.watches')
+                    ORDER BY job_name,finished_at DESC"""
+                )
+                for row in cur.fetchall():
+                    latest[row["job_name"]] = {
+                        "status": row["status"],
+                        "finished_at": row["finished_at"],
+                    }
+        except psycopg2.errors.UndefinedTable:
+            pass  # Databases without the notifications migration have no run records.
+        return {kind: latest.get("drophunter." + kind) for kind in ("games", "watches")}
+
+    def export(self, user):
+        with self.cursor() as cur:
+            cur.execute(
+                """SELECT 'game' AS type,g.title,h.price AS latest_price,g.target_price,h.store,
+                h.fetched_at AS last_checked FROM games g LEFT JOIN LATERAL (
+                SELECT price,store,fetched_at FROM price_history WHERE game_id=g.id
+                ORDER BY fetched_at DESC,id DESC LIMIT 1) h ON true WHERE g.user_id=%s
+                UNION ALL
+                SELECT 'watch',w.name,h.swisstimehouse_price,w.target_price,
+                CASE WHEN h.swisstimehouse_price IS NOT NULL THEN 'Swiss Time House' END,
+                h.fetched_at FROM watches w LEFT JOIN LATERAL (
+                SELECT swisstimehouse_price,fetched_at FROM watch_price_history WHERE watch_id=w.id
+                ORDER BY fetched_at DESC,id DESC LIMIT 1) h ON true WHERE w.user_id=%s
+                ORDER BY type,title""",
+                (user, user),
             )
             return [dict(r) for r in cur.fetchall()]
 
