@@ -17,6 +17,9 @@ export interface TargetItem {
   target: number | null;
   required: boolean;
 }
+export interface TrackItem {
+  title: string;
+}
 /** Close whatever is open, or only this item if it is still the one shown. */
 export type CloseItem<T> = (item?: T) => void;
 export interface RemoveItem {
