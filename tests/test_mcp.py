@@ -1,10 +1,14 @@
 """The MCP endpoint over real HTTP, through the official client."""
 
 import socket
+import subprocess
+import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -231,6 +235,7 @@ def test_only_same_origin_pages_may_call(server):
     url, repo = server
     assert rpc(url, Origin="https://evil.example").status_code == 403
     assert rpc(url, Origin="null").status_code == 403
+    assert rpc(url, Origin="http://[").status_code == 403
     repo.token_account.assert_not_called()
     assert rpc(url, Origin=url).status_code == 200
 
@@ -271,3 +276,32 @@ def test_dashboard_is_served_next_to_it(server):
     assert requests.get(url + "/api/games", headers=auth, timeout=5).status_code == 401
     assert requests.post(url + "/api/tokens", json={}, headers=auth, timeout=5).status_code == 401
     repo.add_token.assert_not_called()
+
+
+def test_starting_the_dashboard_does_not_load_the_mcp_library():
+    # It more than doubles start-up time, which a sleeping container pays on every wake-up.
+    code = "import sys, web.asgi; web.asgi.create_app(); sys.exit('mcp' in sys.modules)"
+    root = Path(__file__).resolve().parents[1]
+    assert subprocess.run([sys.executable, "-c", code], cwd=root, timeout=30).returncode == 0
+
+
+def test_parallel_first_requests_share_one_load(server, monkeypatch):
+    url, _ = server
+    build = Mock(side_effect=mcp_server.build_server)
+    monkeypatch.setattr(mcp_server, "build_server", build)
+    assert rpc(url, "junk").status_code == 401
+    build.assert_not_called()  # Strangers cannot trigger the load.
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda _: rpc(url).status_code, range(8)))
+    assert codes == [200] * 8
+    assert [call.args[1] for call in build.call_args_list] == [False, True]
+
+
+def test_a_failed_load_is_retried(server, monkeypatch):
+    url, _ = server
+    with monkeypatch.context() as patch:
+        patch.setattr(mcp_server, "build_server", Mock(side_effect=RuntimeError("hunter2")))
+        failed = rpc(url)
+        assert failed.status_code == 503 and "hunter2" not in failed.text
+        assert requests.get(url + "/healthz", timeout=5).status_code == 200
+    assert rpc(url).status_code == 200

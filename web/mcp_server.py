@@ -18,9 +18,9 @@ from pydantic import Field
 
 from utils.itad import get_all_prices, get_historical_low, search_game
 from web.app import target_value
+from web.mcp_tokens import SCOPE_KEY
 
 logger = logging.getLogger("drophunter.mcp")
-SCOPE_KEY = "drophunter.user"  # Set by web.asgi once the token has been verified.
 INSTRUCTIONS = (
     "DropHunter tracks PC game and watch prices for one person and alerts them on Discord. "
     "All prices are Indian rupees (INR). Stored prices come from checks that run about every 12 "

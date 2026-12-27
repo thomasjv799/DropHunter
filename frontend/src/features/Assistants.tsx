@@ -23,7 +23,7 @@ const endpoint = () => location.origin + "/mcp";
 
 /** Tokens for MCP clients. The secret is held only until this page is left. */
 export function Assistants() {
-  const { call, version, refresh, confirmRemove } = useWorkspace(),
+  const { call, version, refresh } = useWorkspace(),
     { data, error, retry } = useQuery<{ items: McpToken[] }>(
       call,
       "/tokens",
@@ -31,64 +31,93 @@ export function Assistants() {
     ),
     [created, setCreated] = useState<{ id: string; token: string } | null>(
       null,
-    );
+    ),
+    panel = useRef<HTMLDivElement>(null);
   useRestoreFocus(data);
-  if (error) return <LoadError message={error} onRetry={retry} />;
-  if (!data) return <Skeleton rows={1} />;
   return (
-    <div className="space-y-5">
+    <div ref={panel} tabIndex={-1} className="space-y-5 outline-none">
+      {/* Shown whatever happens to the list: there is no second chance to copy it. */}
       {created && (
-        <NewToken token={created.token} onDone={() => setCreated(null)} />
-      )}
-      {data.items.length > 0 && (
-        <ul className="space-y-3">
-          {data.items.map((item) => (
-            <li key={item.id} className="flex items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <h3 className="font-medium break-words">{item.name}</h3>
-                <p className="text-sm text-muted">
-                  {item.can_write ? "Read and change" : "Read only"} ·{" "}
-                  {item.last_used_at
-                    ? "Used " + ago(item.last_used_at)
-                    : "Never used"}{" "}
-                  · {expiry(item.expires_at)}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="danger"
-                aria-label={"Revoke " + item.name}
-                onClick={() =>
-                  confirmRemove({
-                    path: "/tokens/" + item.id,
-                    name: item.name,
-                    onRemoved: () =>
-                      setCreated((c) => (c?.id === item.id ? null : c)),
-                    copy: {
-                      title: `Revoke ${item.name}?`,
-                      text: "Apps using this token lose access right away.",
-                      keep: "Keep token",
-                      action: "Revoke",
-                      done: `${item.name} revoked`,
-                    },
-                  })
-                }
-              >
-                Revoke
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!created && (
-        <CreateToken
-          onCreated={(result) => {
-            setCreated(result);
-            refresh();
+        <NewToken
+          token={created.token}
+          onDone={() => {
+            setCreated(null);
+            // The button is about to disappear; keep the keyboard in this panel.
+            panel.current?.focus({ preventScroll: true });
           }}
         />
       )}
+      {error ? (
+        <LoadError message={error} onRetry={retry} />
+      ) : !data ? (
+        <Skeleton rows={1} />
+      ) : (
+        <>
+          <TokenList
+            items={data.items}
+            onRevoked={(id) => setCreated((c) => (c?.id === id ? null : c))}
+          />
+          {!created && (
+            <CreateToken
+              onCreated={(result) => {
+                setCreated(result);
+                refresh();
+              }}
+            />
+          )}
+        </>
+      )}
     </div>
+  );
+}
+
+function TokenList({
+  items,
+  onRevoked,
+}: {
+  items: McpToken[];
+  onRevoked: (id: string) => void;
+}) {
+  const { confirmRemove } = useWorkspace();
+  if (!items.length) return null;
+  return (
+    <ul className="space-y-3">
+      {items.map((item) => (
+        <li key={item.id} className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-medium break-words">{item.name}</h3>
+            <p className="text-sm text-muted">
+              {item.can_write ? "Read and change" : "Read only"} ·{" "}
+              {item.last_used_at
+                ? "Used " + ago(item.last_used_at)
+                : "Never used"}{" "}
+              · {expiry(item.expires_at)}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="danger"
+            aria-label={"Revoke " + item.name}
+            onClick={() =>
+              confirmRemove({
+                path: "/tokens/" + item.id,
+                name: item.name,
+                onRemoved: () => onRevoked(item.id),
+                copy: {
+                  title: `Revoke ${item.name}?`,
+                  text: "Apps using this token lose access right away.",
+                  keep: "Keep token",
+                  action: "Revoke",
+                  done: `${item.name} revoked`,
+                },
+              })
+            }
+          >
+            Revoke
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

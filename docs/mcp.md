@@ -6,7 +6,7 @@ The production web server also answers at `https://<DOMAIN>/mcp`, a [Model Conte
 
 ## Turn it on
 
-1. Back up the database, then apply the additive migration once, after the dashboard one. It creates one empty table and does not touch tracked items:
+1. Back up the database. The [dashboard migration](dashboard.md#apply-the-additive-migration) must already be applied; without it this one stops with `schema "dashboard" does not exist` and changes nothing. Then create the token table, which does not touch tracked items:
 
    ```sh
    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261224213000_mcp_tokens.sql
@@ -43,15 +43,17 @@ Removing an item also deletes its price history. Those tools are marked destruct
 ## Security
 
 - Tokens are 256-bit random values. Only a SHA-256 hash is stored, with an expiry of 30, 90, or 365 days and at most 10 per account.
-- Every request rechecks the token, dashboard approval, and the Discord allowlist, so revoking any of them takes effect on the next request.
+- Every request rechecks the token, dashboard approval, and the Discord allowlist, so revoking any of them takes effect on the next request. Approving an account again also brings back its unexpired tokens.
 - The user comes from the token, never from the model. Read-only tokens are served without the changing tools.
 - A token works only at `/mcp`. It cannot open the dashboard API or create more tokens.
-- Requests from web pages on other origins are refused. Bodies are limited to 64 KB and each account to 120 requests a minute per server process; add a shared limit at the proxy for wider use.
+- Requests from web pages on other origins are refused. Bodies are limited to 64 KB and each account to 120 requests a minute per container; add a shared limit at the proxy for wider use.
 - Errors and logs name the kind of failure only, not database or API details.
 
 ## How it runs
 
-`uvicorn web.asgi:create_app --factory` serves the Flask dashboard and `/mcp` in one process; the container starts two. `/mcp` keeps no sessions, so any process can answer any request. Each process opens at most 7 database connections, 14 in total, to stay within a 15-connection pool. Raise the worker count only with a larger pool.
+`uvicorn web.asgi:create_app --factory` serves the Flask dashboard and `/mcp` from one process. The MCP library loads on the first authenticated `/mcp` request, so it does not slow down starting the dashboard; that first request takes a few seconds longer on a small host. `/mcp` keeps no sessions, so any container can answer any request.
+
+The process opens at most 10 database connections. That leaves room in Supabase's default 15-connection session pool for the bot and the price checks, so check the pool size before running several containers.
 
 `flask run` in [local development](dashboard.md#local-development) has no `/mcp`. Use this instead:
 

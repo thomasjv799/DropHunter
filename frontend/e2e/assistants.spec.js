@@ -25,6 +25,8 @@ test("creates, copies and revokes an assistant token", async ({
 
   await button(page, "Done").click();
   await expect(page.getByText("dhmcp_")).toHaveCount(0);
+  await page.keyboard.press("Tab"); // The keyboard carries on from here, not the page top.
+  await expect(button(page, "Revoke Claude on my laptop")).toBeFocused();
   await button(page, "Revoke Claude on my laptop").click();
   await expect(page.getByRole("dialog")).toContainText("lose access right away");
   await button(page, "Revoke").click();

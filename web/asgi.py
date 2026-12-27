@@ -5,7 +5,6 @@ Run with: uvicorn web.asgi:create_app --factory
 
 import logging
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
 
 import anyio
 from a2wsgi import WSGIMiddleware
@@ -17,31 +16,55 @@ from starlette.routing import Mount, Route
 from web.app import RateLimiter
 from web.app import create_app as create_dashboard
 from web.auth import AuthError
-from web.mcp_server import SCOPE_KEY, build_server, http_app
-from web.mcp_tokens import hash_token, well_formed
+from web.mcp_tokens import SCOPE_KEY, hash_token, well_formed
 from web.repository import Repository
 
 logger = logging.getLogger("drophunter.mcp")
-# Database connections per worker process. Two workers stay within Supabase's
-# default session pool of 15.
-DASHBOARD_THREADS, MCP_THREADS = 4, 3
+# Each thread uses at most one database connection. Ten leaves room in Supabase's default
+# session pool of 15 for the bot and the price checks.
+DASHBOARD_THREADS, MCP_THREADS = 6, 4
 
 
 class McpEndpoint:
-    """Authenticates a request, then hands it to the server for that token's access level."""
+    """Authenticates a request, then hands it to the server for that token's access level.
+
+    The MCP library loads on first use. It is the slowest part of starting up, and a container
+    that sleeps when idle mostly wakes to show the dashboard.
+    """
 
     def __init__(self, repo):
         self.repo, self.limits = repo, RateLimiter()
         self.threads = anyio.CapacityLimiter(MCP_THREADS)
-        self.apps = {
-            can_write: http_app(build_server(repo, can_write, self.threads))
-            for can_write in (False, True)
-        }
+        self.loading, self.servers, self.tasks = anyio.Lock(), None, None
+
+    @asynccontextmanager
+    async def lifespan(self, _):
+        async with anyio.create_task_group() as self.tasks:
+            yield
+            self.tasks.cancel_scope.cancel()
+
+    def build(self):
+        from web.mcp_server import build_server, http_app
+
+        return [http_app(build_server(self.repo, write, self.threads)) for write in (False, True)]
+
+    async def serve(self, *, task_status):
+        """Runs both servers until shutdown."""
+        read, write = await anyio.to_thread.run_sync(self.build)
+        async with read.router.lifespan_context(read), write.router.lifespan_context(write):
+            task_status.started({False: read, True: write})
+            await anyio.sleep_forever()
+
+    async def server_for(self, account):
+        async with self.loading:  # Requests that arrive meanwhile wait for the same load.
+            if not self.servers:
+                self.servers = await self.tasks.start(self.serve)
+        return self.servers[account["can_write"]]
 
     async def authenticate(self, headers):
         origins = headers.getlist("origin")
-        # Browsers always send Origin. Only pages served by this host may call the endpoint.
-        if origins and [urlsplit(o).netloc for o in origins] != [headers.get("host")]:
+        # Browsers send Origin with every POST. Only pages served by this host may call.
+        if origins and [o.partition("://")[2] for o in origins] != [headers.get("host")]:
             raise AuthError("Origin not allowed.", 403)
         scheme, _, token = headers.get("authorization", "").partition(" ")
         token = token.strip()
@@ -58,14 +81,14 @@ class McpEndpoint:
     async def __call__(self, scope, receive, send):
         try:
             account = await self.authenticate(Headers(scope=scope))
+            server = await self.server_for(account)
         except AuthError as exc:
             status, message = exc.status, str(exc)
         except Exception as exc:
-            logger.error("MCP sign-in failed (%s)", type(exc).__name__)
+            logger.error("MCP request failed (%s)", type(exc).__name__)
             status, message = 503, "Service temporarily unavailable. Please retry."
         else:
-            app = self.apps[account["can_write"]]
-            await app({**scope, SCOPE_KEY: account["discord_id"]}, receive, send)
+            await server({**scope, SCOPE_KEY: account["discord_id"]}, receive, send)
             return
         extra = {401: {"WWW-Authenticate": "Bearer"}, 429: {"Retry-After": "60"}}
         await JSONResponse(
@@ -80,16 +103,10 @@ def create_app(repository=None, verifier=None):
     dashboard = create_dashboard(repository=repo, verifier=verifier)
     mcp = McpEndpoint(repo)
 
-    @asynccontextmanager
-    async def lifespan(_):
-        read, write = mcp.apps.values()
-        async with read.router.lifespan_context(read), write.router.lifespan_context(write):
-            yield
-
     return Starlette(
         routes=[
             Route("/mcp", mcp),
             Mount("/", WSGIMiddleware(dashboard, workers=DASHBOARD_THREADS)),
         ],
-        lifespan=lifespan,
+        lifespan=mcp.lifespan,
     )

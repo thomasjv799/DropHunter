@@ -1,7 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
+// The same server as production, see Dockerfile.web.
 const server = (port, env) => ({
-  command: `cd .. && python -m flask --app 'web.app:create_app()' run --port ${port}`,
+  command: `cd .. && python -m uvicorn web.asgi:create_app --factory --port ${port} --no-access-log`,
   url: `http://127.0.0.1:${port}/healthz`,
   reuseExistingServer: !process.env.CI,
   env,

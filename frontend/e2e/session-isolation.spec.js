@@ -75,3 +75,24 @@ test("stopped price checks are announced on the overview", async ({ page }) => {
   });
   await expect(page.getByText(/Price checks look paused/)).toBeVisible();
 });
+
+test("a new token stays on screen when the list cannot reload", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/tokens", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 201,
+          json: { token: "dhmcp_shown-only-once", item: { id: "1" } },
+        })
+      : route.fulfill({ status: 500, json: { error: "Please retry." } }),
+  );
+  // The first load works; only the reload after creating the token fails.
+  await page.route("**/api/tokens", (route) => route.fulfill({ json: { items: [] } }), {
+    times: 1,
+  });
+  await button(page, "Settings").click();
+  await page.getByLabel("Token name").fill("Laptop");
+  await button(page, "Create token").click();
+  await expect(page.getByText("Please retry.")).toBeVisible();
+  await expect(page.getByText("dhmcp_shown-only-once", { exact: true })).toBeVisible();
+});

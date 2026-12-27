@@ -5,6 +5,7 @@ import re
 import secrets
 
 PREFIX = "dhmcp_"
+SCOPE_KEY = "drophunter.user"  # Where web.asgi leaves the verified user for the tools.
 
 
 def new_token():
