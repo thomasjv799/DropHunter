@@ -164,7 +164,7 @@ export function WorkspaceView({
         className="mx-auto max-w-7xl px-4 pb-32 outline-none sm:px-6 md:pb-16"
       >
         {banner && (
-          <p className="mt-2 rounded-2xl bg-brand-wash px-4 py-2.5 text-sm font-medium">
+          <p className="mt-2 rounded-2xl bg-brand-wash px-4 py-2.5 text-sm font-medium max-sm:mb-3">
             {banner}
           </p>
         )}

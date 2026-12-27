@@ -223,6 +223,14 @@ test("a watch without a price lines up with the others", async ({ page }) => {
   expect(await left("Khaki Field")).toBe(await left("PRX 40"));
 });
 
+test("watch names keep their room on small tablets", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  await openSample(page);
+  await button(page, "Watches").click();
+  const name = page.getByRole("heading", { name: "Tissot PRX Powermatic 80" });
+  expect((await name.boundingBox()).height).toBeLessThan(30); // One line.
+});
+
 test("high contrast themes keep edges and show what is selected", async ({
   page,
 }) => {
@@ -324,31 +332,34 @@ test.describe("phone", () => {
     await expect(page.getByText("1–10 of 100 games")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
-  test("nothing jumps while the page loads", async ({ page }) => {
-    let showGames, showRest;
-    const games = new Promise((resolve) => (showGames = resolve)),
-      rest = new Promise((resolve) => (showRest = resolve));
-    await live(page, {
-      "GET /api/games": () => games,
-      "GET /api/summary": () =>
-        rest.then(() => ({ games: 59, at_target: 17, unknown: 0, stale: 0 })),
-      "GET /api/status": () =>
-        rest.then(() => ({
-          games: { status: "ok", finished_at: new Date().toISOString() },
-        })),
+  // The title wraps at 320 px in every font; from 412 px the button fits beside a short one.
+  for (const width of [320, 360, 430])
+    test(`nothing jumps while the page loads at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      let showGames, showRest;
+      const games = new Promise((resolve) => (showGames = resolve)),
+        rest = new Promise((resolve) => (showRest = resolve));
+      await live(page, {
+        "GET /api/games": () => games,
+        "GET /api/summary": () =>
+          rest.then(() => ({ games: 59, at_target: 17, unknown: 0, stale: 0 })),
+        "GET /api/status": () =>
+          rest.then(() => ({
+            games: { status: "ok", finished_at: new Date().toISOString() },
+          })),
+      });
+      await page.goto("/");
+      await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
+      // The rows are taller than their placeholder and would push the pager down.
+      await expect(button(page, "Next page")).toHaveCount(0);
+      showGames();
+      const before = await row(page, "Alpha").boundingBox();
+      await expect(button(page, "Next page")).toBeVisible();
+      showRest();
+      await expect(page.getByText(/^Prices checked/)).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("17");
+      expect(await row(page, "Alpha").boundingBox()).toEqual(before);
     });
-    await page.goto("/");
-    await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
-    // The rows are taller than their placeholder and would push the pager down.
-    await expect(button(page, "Next page")).toHaveCount(0);
-    showGames();
-    const before = await row(page, "Alpha").boundingBox();
-    await expect(button(page, "Next page")).toBeVisible();
-    showRest();
-    await expect(page.getByText(/^Prices checked/)).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("17");
-    expect(await row(page, "Alpha").boundingBox()).toEqual(before);
-  });
 
   test("a long store name gives way to the distance from the target", async ({
     page,

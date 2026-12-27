@@ -111,9 +111,11 @@ export function Overview({
   );
   return (
     <>
-      <section className="flex flex-wrap items-end justify-between gap-4 pt-8 pb-6 sm:pt-12">
-        <div>
-          <h1 className="text-[clamp(1.875rem,5vw,3rem)] leading-[1.05] font-semibold tracking-[-0.03em]">
+      <section className="flex flex-wrap items-end justify-between gap-4 pb-6 sm:pt-12">
+        {/* On phones the button stays below, and a second line of the title grows
+            into the space above it, so the page doesn't move as it loads. */}
+        <div className="max-sm:w-full">
+          <h1 className="text-[clamp(1.875rem,5vw,3rem)] leading-[1.05] font-semibold tracking-[-0.03em] max-sm:flex max-sm:min-h-[calc(2rem+1lh)] max-sm:items-end">
             {!summary
               ? "Your watchlist"
               : summary.at_target

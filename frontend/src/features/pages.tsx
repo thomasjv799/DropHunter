@@ -62,7 +62,7 @@ export function Watches() {
             {data.items.map((watch) => (
               <li
                 key={watch.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-2xl px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_9rem_8rem_auto]"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-2xl px-4 py-3.5 lg:grid-cols-[minmax(0,1fr)_9rem_8rem_auto]"
               >
                 <div className="min-w-0">
                   <h2 className="font-medium break-words">{watch.name}</h2>
@@ -72,7 +72,7 @@ export function Watches() {
                   </p>
                 </div>
                 {/* Holds its column even when there is no price to mark. */}
-                <div className="max-sm:hidden">
+                <div className="max-lg:hidden">
                   <TargetRail price={watch.price} target={watch.target_price} />
                 </div>
                 <div className="text-right">
@@ -85,7 +85,7 @@ export function Watches() {
                     </p>
                   )}
                 </div>
-                <div className="flex gap-1 max-sm:col-span-2">
+                <div className="flex gap-1 max-lg:col-span-2">
                   <Button
                     size="sm"
                     aria-label={"Edit target for " + watch.name}
