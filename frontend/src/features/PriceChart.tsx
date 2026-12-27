@@ -5,7 +5,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { chartSegments, formatMoney, ticks } from "../lib/model.ts";
+import { chartSegments, formatMoney, plural, ticks } from "../lib/model.ts";
 import type { Point } from "../lib/types.ts";
 
 const HEIGHT = 220,
@@ -44,7 +44,10 @@ export function PriceChart({
     start = end - days * 86400000,
     prices = points.map((p) => Number(p.price)),
     range = target == null ? prices : [...prices, target],
-    axis = ticks(Math.min(...range), Math.max(...range)),
+    min = Math.min(...range),
+    max = Math.max(...range),
+    // A target at the bottom needs room for its name underneath.
+    axis = ticks(min === target ? min - (max - min) * 0.08 : min, max),
     low = axis[0],
     high = axis.at(-1)!,
     left = 16 + 6.6 * Math.max(...axis.map((v) => formatMoney(v).length));
@@ -57,10 +60,12 @@ export function PriceChart({
   const px = (p: Point) => x(Date.parse(p.fetched_at)),
     py = (p: Point) => y(Number(p.price));
 
-  // Keep the target's name on the side the price line leaves free.
+  // Keep the target's name on the side the price line leaves free, clear of the dates.
   const nearLabel = points.filter((p) => px(p) < left + 90),
     labelBelow =
-      target != null && nearLabel.every((p) => Number(p.price) >= target);
+      target != null &&
+      y(target) < HEIGHT - BOTTOM - 8 &&
+      nearLabel.every((p) => Number(p.price) >= target);
 
   const locate = (e: PointerEvent) => {
     const at = e.clientX - box.current!.getBoundingClientRect().left;
@@ -99,7 +104,7 @@ export function PriceChart({
     >
       <svg
         role="img"
-        aria-label={`${title}: ${points.length} recorded prices in ${days} days`}
+        aria-label={`${title}: ${plural(points.length, "recorded price")} in ${days} days`}
         width={width}
         height={HEIGHT}
         className="block max-w-full text-[0.6875rem] tabular-nums select-none"
@@ -134,24 +139,12 @@ export function PriceChart({
               Today
             </text>
             {target != null && (
-              <>
-                <path
-                  d={`M${left} ${y(target)}H${width - RIGHT}`}
-                  strokeWidth={1.5}
-                  strokeDasharray="6 4"
-                  className="stroke-muted"
-                />
-                <text
-                  x={left + 4}
-                  y={y(target) + (labelBelow ? 14 : -6)}
-                  className="fill-ink font-medium"
-                  stroke="var(--surface)"
-                  strokeWidth={4}
-                  paintOrder="stroke"
-                >
-                  Target {formatMoney(target)}
-                </text>
-              </>
+              <path
+                d={`M${left} ${y(target)}H${width - RIGHT}`}
+                strokeWidth={1.5}
+                strokeDasharray="6 4"
+                className="stroke-muted"
+              />
             )}
             {chartSegments(points).map((segment) => (
               <path
@@ -172,6 +165,18 @@ export function PriceChart({
                 className="stroke-brand"
               />
             ))}
+            {target != null && (
+              <text
+                x={left + 4}
+                y={y(target) + (labelBelow ? 14 : -6)}
+                className="fill-ink font-medium"
+                stroke="var(--surface)"
+                strokeWidth={4}
+                paintOrder="stroke"
+              >
+                Target {formatMoney(target)}
+              </text>
+            )}
             {active != null && (
               <path
                 d={`M${px(shown)} ${TOP}V${HEIGHT - BOTTOM}`}

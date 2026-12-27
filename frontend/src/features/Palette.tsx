@@ -139,6 +139,7 @@ function Commands({
         aria-controls="palette-list"
         aria-activedescendant={"palette-" + at}
         aria-label="Search games and commands"
+        name="command"
         placeholder="Search games and commands"
         maxLength={150}
         value={text}

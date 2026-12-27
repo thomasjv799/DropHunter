@@ -1,4 +1,4 @@
-import { button, expect, openSample, test } from "./fixtures.js";
+import { button, expect, openSample, row, test } from "./fixtures.js";
 
 test("removing the selected first game moves on to a game that exists", async ({
   page,
@@ -63,7 +63,7 @@ async function live(page, handlers = {}) {
     const path = new URL(route.request().url()).pathname,
       key = route.request().method() + " " + path,
       id = path.split("/")[3];
-    await handlers[key]?.();
+    const answer = await handlers[key]?.();
     const body = {
       "/api/config": {
         google: { url: "https://test.supabase.co", key: "sb_publishable_x" },
@@ -82,7 +82,7 @@ async function live(page, handlers = {}) {
         fetched_at: new Date(Date.now() - hours * 3600000).toISOString(),
       })),
     };
-    await route.fulfill({ json: body });
+    await route.fulfill({ json: answer ?? body });
   });
 }
 
@@ -90,7 +90,7 @@ test("a price that never changed, or is free, still draws", async ({ page }) => 
   await live(page);
   await page.goto("/");
   for (const title of ["Alpha", "Beta"]) {
-    await button(page, title).click();
+    await row(page, title).click();
     await expect(
       page.getByRole("img", { name: `${title}: 3 recorded` }),
     ).toBeVisible();
@@ -106,11 +106,11 @@ test("a slow save closes only its own dialog", async ({ page }) => {
   await live(page, { "PATCH /api/games/a": () => held });
   await page.goto("/");
   const dialog = page.getByRole("dialog", { name: "Edit target" });
-  await button(page, "Alpha").click();
+  await row(page, "Alpha").click();
   await button(page, "Edit target").click();
   await button(dialog, "Save target").click();
   await button(dialog, "Cancel").click();
-  await button(page, "Beta").click();
+  await row(page, "Beta").click();
   await button(page, "Edit target").click();
   await dialog.getByLabel("Target price").fill("321");
   release();
@@ -141,15 +141,175 @@ test("a refused Google sign-in is explained", async ({ page }) => {
   await expect(page.getByText("Google sign-in didn’t finish")).toBeVisible();
 });
 
+test("tracking a game twice says its target did not change", async ({ page }) => {
+  await live(page, {
+    "POST /api/search": () => ({ title: "Alpha", selection: "signed" }),
+    "POST /api/games": () => ({ id: "a", existing: true }),
+  });
+  await page.goto("/");
+  await button(page, "Track a game").click();
+  const dialog = page.getByRole("dialog", { name: "Track a PC game" });
+  await dialog.getByLabel("Game title").fill("alpha");
+  await dialog.getByLabel("Target price").fill("300");
+  await button(dialog, "Find game").click();
+  await button(dialog, "Confirm and track").click();
+  await expect(
+    page.getByText("You already track Alpha. Its target hasn’t changed."),
+  ).toBeVisible();
+});
+
+test("a pressed button keeps keyboard focus while it works", async ({ page }) => {
+  let release,
+    searches = 0;
+  const held = new Promise((resolve) => (release = resolve));
+  await live(page, { "POST /api/search": () => (searches++, held) });
+  await page.goto("/");
+  await button(page, "Track a game").click();
+  const dialog = page.getByRole("dialog", { name: "Track a PC game" });
+  await dialog.getByLabel("Game title").fill("alpha");
+  await button(dialog, "Find game").press("Enter");
+  await expect(button(dialog, "Finding…")).toBeDisabled();
+  await expect(button(dialog, "Finding…")).toBeFocused();
+  await page.keyboard.press("Enter");
+  release({ title: "Alpha", selection: "signed" });
+  await expect(button(dialog, "Confirm and track")).toBeFocused();
+  expect(searches).toBe(1);
+});
+
+test("keyboard focus stays on the pager at the last page", async ({ page }) => {
+  await openSample(page);
+  await page.getByRole("button", { name: /^At target/ }).click();
+  await expect(page.getByText("1–10 of 19 games")).toBeVisible();
+  const next = button(page, "Next page");
+  await next.press("Enter");
+  await expect(page.getByText("11–19 of 19 games")).toBeVisible();
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("11–19 of 19 games")).toBeVisible();
+});
+
+test("closing a dialog opened from the palette returns to where you were", async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, "Edit target").focus();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("No such game");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "Track a PC game" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Edit target")).toBeFocused();
+});
+
+test("a watch without a price lines up with the others", async ({ page }) => {
+  const watch = (id, name, price) => ({
+    id,
+    name,
+    price,
+    target_price: 45000,
+    fetched_at: price && new Date().toISOString(),
+  });
+  await live(page, {
+    "GET /api/watches": () => ({
+      items: [watch("1", "Khaki Field", null), watch("2", "PRX 40", 27000)],
+    }),
+  });
+  await page.goto("/#watches");
+  const left = async (name) =>
+    (await button(page, "Remove " + name).boundingBox()).x;
+  expect(await left("Khaki Field")).toBe(await left("PRX 40"));
+});
+
+test("high contrast themes keep edges and show what is selected", async ({
+  page,
+}) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await openSample(page);
+  const fill = (locator) =>
+    locator.evaluate((node) => getComputedStyle(node).backgroundColor);
+  for (const [on, off] of [
+    [button(page, "Games"), button(page, "Watches")],
+    [button(page, "30 days"), button(page, "7 days")],
+    [row(page, "Alan Wake 2"), row(page, "Celeste")],
+  ])
+    expect(await fill(on)).not.toBe(await fill(off));
+  for (const control of [
+    page.getByLabel("Search tracked games"),
+    page.getByLabel("Sort games"),
+    button(page, "Track a game"),
+  ])
+    await expect(control).toHaveCSS("border-top-width", "1px");
+});
+
+for (const target_price of [100, 0])
+  test(`a target of ₹${target_price} keeps its name clear of the dates`, async ({
+    page,
+  }) => {
+    const item = { ...game("a", "Alpha", 450), target_price };
+    const checked = [600, 24, 0].map((hours) => ({
+      price: 450,
+      regular_price: 999,
+      store: "Steam",
+      fetched_at: new Date(Date.now() - hours * 3600000).toISOString(),
+    }));
+    await live(page, {
+      "GET /api/games": () => ({ items: [item], total: 1, page: 1, limit: 10 }),
+      "GET /api/games/a/history": () => ({ game: item, points: checked }),
+    });
+    await page.goto("/");
+    const text = page.locator("article svg[role=img] text"),
+      name = await text.filter({ hasText: "Target" }).boundingBox(),
+      date = await text.filter({ hasText: /^\d+ [A-Z]/ }).boundingBox();
+    expect(name.y + name.height).toBeLessThanOrEqual(date.y + 1);
+  });
+
+test("form fields can be told apart by autofill", async ({ page }) => {
+  await openSample(page);
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("combobox", { name: /commands/ })).toBeVisible();
+  await expect(
+    page.locator(":is(input, select):not([id], [name])"),
+  ).toHaveCount(0);
+});
+
+test("the page's files are compressed, kept, and include an icon", async ({
+  page,
+  request,
+}) => {
+  const files = [];
+  page.on("response", (r) => r.url().includes("/assets/") && files.push(r));
+  await page.goto("/");
+  await expect(button(page, "Explore with sample data")).toBeEnabled();
+  expect(files.length).toBeGreaterThan(1);
+  for (const file of files) {
+    const headers = await file.allHeaders();
+    expect(headers["content-encoding"]).toBe("gzip");
+    expect(headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+  }
+  const icon = await page.locator("link[rel=icon]").getAttribute("href");
+  const image = await request.get(icon);
+  expect(image.headers()["content-type"]).toContain("image/svg+xml");
+  // Names change with their content, so only these files may be kept.
+  for (const path of ["/", "/assets/gone.js", "/api/config"])
+    expect((await request.get(path)).headers()["cache-control"]).toBe("no-store");
+});
+
 test.describe("phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test.use({
+    viewport: { width: 360, height: 800 },
+    hasTouch: true,
+    isMobile: true,
+  });
   test("the sheet shows save messages and stays closed after leaving", async ({
     page,
   }) => {
     await openSample(page);
     await button(page, "Watches").click();
     await button(page, "Games").click();
-    await button(page, "Celeste").click();
+    await row(page, "Celeste").click();
     await button(page, "Edit target").click();
     await button(
       page.getByRole("dialog", { name: "Edit target" }),
@@ -163,5 +323,46 @@ test.describe("phone", () => {
     await button(page, "Games").click();
     await expect(page.getByText("1–10 of 100 games")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+  test("nothing jumps while the page loads", async ({ page }) => {
+    let showGames, showRest;
+    const games = new Promise((resolve) => (showGames = resolve)),
+      rest = new Promise((resolve) => (showRest = resolve));
+    await live(page, {
+      "GET /api/games": () => games,
+      "GET /api/summary": () =>
+        rest.then(() => ({ games: 59, at_target: 17, unknown: 0, stale: 0 })),
+      "GET /api/status": () =>
+        rest.then(() => ({
+          games: { status: "ok", finished_at: new Date().toISOString() },
+        })),
+    });
+    await page.goto("/");
+    await expect(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    // The rows are taller than their placeholder and would push the pager down.
+    await expect(button(page, "Next page")).toHaveCount(0);
+    showGames();
+    const before = await row(page, "Alpha").boundingBox();
+    await expect(button(page, "Next page")).toBeVisible();
+    showRest();
+    await expect(page.getByText(/^Prices checked/)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("17");
+    expect(await row(page, "Alpha").boundingBox()).toEqual(before);
+  });
+
+  test("a long store name gives way to the distance from the target", async ({
+    page,
+  }) => {
+    const item = {
+      ...game("a", "Alpha", 2696),
+      store: "GreenManGaming",
+      target_price: 1234.5,
+    };
+    await live(page, {
+      "GET /api/games": () => ({ items: [item], total: 1, page: 1, limit: 10 }),
+    });
+    await page.goto("/");
+    const gap = row(page, "Alpha").getByText("₹1,461.50 above target");
+    expect(await gap.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
   });
 });

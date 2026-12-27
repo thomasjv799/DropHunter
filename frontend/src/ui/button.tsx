@@ -3,7 +3,7 @@ import type { ComponentProps } from "react";
 import { cn } from "./cn.ts";
 
 const button = cva(
-  "press inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap disabled:opacity-45",
+  "press inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap aria-disabled:opacity-45",
   {
     variants: {
       variant: {
@@ -24,16 +24,21 @@ const button = cva(
     defaultVariants: { variant: "secondary", size: "md" },
   },
 );
+/** A disabled button keeps its focus, so keyboard users don't lose their place. */
 export function Button({
   variant,
   size,
   className,
   type = "button",
+  disabled,
+  onClick,
   ...props
 }: ComponentProps<"button"> & VariantProps<typeof button>) {
   return (
     <button
       type={type}
+      aria-disabled={disabled || undefined}
+      onClick={disabled ? (e) => e.preventDefault() : onClick}
       className={cn(button({ variant, size }), className)}
       {...props}
     />

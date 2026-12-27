@@ -191,6 +191,8 @@ export function createDemo(email: string): Call {
       return { ok: true };
     }
     if (resource === "games" && method === "POST") {
+      if (games.some((g) => g.title === data.selection))
+        return { existing: true };
       if (games.length >= 100)
         throw new Error(
           "You can track up to 100 games. Remove one to try adding another.",

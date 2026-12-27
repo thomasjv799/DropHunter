@@ -16,6 +16,9 @@ export const test = base.extend({
 export { expect };
 export const button = (page, name) =>
   page.getByRole("button", { name, exact: true });
+/** A game in the list. Its name goes on with the price and the distance to the target. */
+export const row = (page, title) =>
+  page.getByRole("button", { name: new RegExp(`^${title} (₹|—)`) });
 export async function openSample(page) {
   await page.goto("/");
   await button(page, "Explore with sample data").click();

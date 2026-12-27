@@ -237,11 +237,15 @@ function TrackForm({
       if (id === search.current) setMatch(found);
       return;
     }
-    await call("/games", {
+    const added = await call<{ existing?: boolean }>("/games", {
       method: "POST",
       body: { selection: match.selection, target_price: parsed.value },
     });
-    notify(`Tracking ${match.title}. Its price appears after the next check.`);
+    notify(
+      added.existing
+        ? `You already track ${match.title}. Its target hasn’t changed.`
+        : `Tracking ${match.title}. Its price appears after the next check.`,
+    );
     refresh();
     onClose();
   });

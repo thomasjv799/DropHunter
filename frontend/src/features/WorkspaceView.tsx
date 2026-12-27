@@ -100,6 +100,23 @@ export function WorkspaceView({
 
   return (
     <Workspace value={context}>
+      {/* First, so it hands focus back before the dialog it opens takes over. */}
+      <Palette
+        open={palette}
+        onClose={() => setPalette(false)}
+        onPage={go}
+        onGame={(game) => {
+          go("games");
+          setSelection({
+            game,
+            open: !matchMedia("(min-width: 1024px)").matches,
+          });
+        }}
+        onTrack={(title) => {
+          go("games");
+          setTrack({ open: true, title });
+        }}
+      />
       <a
         href="#main"
         onClick={(e) => {
@@ -127,11 +144,11 @@ export function WorkspaceView({
           </nav>
           <Button
             variant="ghost"
-            aria-label="Search games and commands"
             onClick={() => setPalette(true)}
             className="max-md:ml-auto max-md:w-10 max-md:px-0"
           >
             <Search aria-hidden className="size-5" />
+            <span className="sr-only">Search games and commands</span>
             <kbd className="font-sans text-xs max-md:hidden">
               {navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"}
             </kbd>
@@ -191,22 +208,6 @@ export function WorkspaceView({
       />
       <TargetDialog item={target} onClose={closeItem(setTarget)} />
       <RemoveDialog item={removal} onClose={closeItem(setRemoval)} />
-      <Palette
-        open={palette}
-        onClose={() => setPalette(false)}
-        onPage={go}
-        onGame={(game) => {
-          go("games");
-          setSelection({
-            game,
-            open: !matchMedia("(min-width: 1024px)").matches,
-          });
-        }}
-        onTrack={(title) => {
-          go("games");
-          setTrack({ open: true, title });
-        }}
-      />
       {toaster}
     </Workspace>
   );

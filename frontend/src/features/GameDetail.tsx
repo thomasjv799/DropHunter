@@ -1,7 +1,7 @@
 import { Pencil, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "../lib/hooks.ts";
-import { ago, formatMoney, insights, priceStatus } from "../lib/model.ts";
+import { ago, formatMoney, insights, plural, priceStatus } from "../lib/model.ts";
 import type { Game, Point } from "../lib/types.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
@@ -67,7 +67,7 @@ export function GameDetail({
           <Pencil aria-hidden className="size-4" />
           Edit target
         </Button>
-        <span className="px-1 text-sm max-sm:order-first max-sm:w-full sm:mr-auto">
+        <span className="text-sm max-sm:order-first max-sm:w-full sm:mr-auto sm:px-1">
           {game.target_price == null ? (
             "Alerts at the historical low"
           ) : (
@@ -143,7 +143,7 @@ export function GameDetail({
               {facts.atLow ? "Matches the latest price" : facts.low.store}
             </Fact>
             <Fact label="Average check" value={formatMoney(facts.average)}>
-              {points.length} checks
+              {plural(points.length, "check")}
             </Fact>
             <Fact
               label="Discount"

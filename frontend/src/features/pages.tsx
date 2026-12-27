@@ -71,11 +71,10 @@ export function Watches() {
                     {gapText(watch.price, watch.target_price)}
                   </p>
                 </div>
-                <TargetRail
-                  price={watch.price}
-                  target={watch.target_price}
-                  className="max-sm:hidden"
-                />
+                {/* Holds its column even when there is no price to mark. */}
+                <div className="max-sm:hidden">
+                  <TargetRail price={watch.price} target={watch.target_price} />
+                </div>
                 <div className="text-right">
                   <p className="font-semibold tabular-nums">
                     {formatMoney(watch.price)}

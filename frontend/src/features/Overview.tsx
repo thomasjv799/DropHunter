@@ -7,7 +7,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { useMedia, useQuery } from "../lib/hooks.ts";
-import { ago, checkHealth, formatMoney, priceStatus } from "../lib/model.ts";
+import {
+  ago,
+  checkHealth,
+  formatMoney,
+  plural,
+  priceStatus,
+} from "../lib/model.ts";
 import type { CheckStatus, Game, GamePage, Summary } from "../lib/types.ts";
 import { Button } from "../ui/button.tsx";
 import { cn } from "../ui/cn.ts";
@@ -89,7 +95,10 @@ export function Overview({
   const selected = selection?.game,
     count = (n?: number) =>
       n === undefined ? null : (
-        <span className="ml-1.5 text-muted tabular-nums">{n}</span>
+        <>
+          {" "}
+          <span className="ml-0.5 text-muted tabular-nums">{n}</span>
+        </>
       );
   const detail = selected && (
     <GameDetail
@@ -108,9 +117,9 @@ export function Overview({
             {!summary
               ? "Your watchlist"
               : summary.at_target
-                ? `${summary.at_target} ${summary.at_target === 1 ? "game is" : "games are"} at your price.`
+                ? `${plural(summary.at_target, "game")} at your price.`
                 : summary.games
-                  ? "Nothing at your price yet."
+                  ? "None at your price yet."
                   : "Track your first game."}
           </h1>
           <Checks />
@@ -138,8 +147,9 @@ export function Overview({
                 />
                 <input
                   aria-label="Search tracked games"
+                  name="search"
                   type="text"
-                  placeholder="Search your games"
+                  placeholder="Search"
                   maxLength={150}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
@@ -148,6 +158,7 @@ export function Overview({
               </div>
               <select
                 aria-label="Sort games"
+                name="sort"
                 value={sort}
                 onChange={(e) => {
                   setSort(e.target.value);
@@ -217,35 +228,38 @@ export function Overview({
               ))}
             </ul>
           )}
-          <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-muted">
-            <span aria-live="polite" className="tabular-nums">
-              {!list.data
-                ? ""
-                : total
+          {/* Not before the rows, which would push it down the page. */}
+          {list.data && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-muted">
+              <span aria-live="polite" className="tabular-nums">
+                {total > 1
                   ? `${(page - 1) * LIMIT + 1}–${Math.min(page * LIMIT, total)} of ${total} games`
-                  : "No matching games"}
-            </span>
-            <span className="flex gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Previous page"
-                disabled={page === 1}
-                onClick={() => setPage(page - 1)}
-              >
-                <ChevronLeft aria-hidden className="size-5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Next page"
-                disabled={page * LIMIT >= total}
-                onClick={() => setPage(page + 1)}
-              >
-                <ChevronRight aria-hidden className="size-5" />
-              </Button>
-            </span>
-          </div>
+                  : total
+                    ? "1 game"
+                    : "No matching games"}
+              </span>
+              <span className="flex gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Previous page"
+                  disabled={page === 1}
+                  onClick={() => setPage(page - 1)}
+                >
+                  <ChevronLeft aria-hidden className="size-5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Next page"
+                  disabled={page * LIMIT >= total}
+                  onClick={() => setPage(page + 1)}
+                >
+                  <ChevronRight aria-hidden className="size-5" />
+                </Button>
+              </span>
+            </div>
+          )}
         </section>
 
         {wide ? (
@@ -287,8 +301,6 @@ function GameRow({
     <li>
       <button
         type="button"
-        aria-label={game.title}
-        aria-describedby={`price-${game.id} game-${game.id}`}
         aria-pressed={selected}
         onClick={onSelect}
         className={cn(
@@ -297,18 +309,13 @@ function GameRow({
         )}
       >
         <span className="truncate font-medium">{game.title}</span>
-        <span
-          id={"price-" + game.id}
-          className="text-right font-semibold tabular-nums"
-        >
+        <span className="text-right font-semibold tabular-nums">
           {game.price == null ? "—" : formatMoney(game.price)}
         </span>
-        <span
-          id={"game-" + game.id}
-          className="flex min-w-0 items-center gap-2 text-sm text-muted"
-        >
+        <span className="flex min-w-0 items-center gap-2 text-sm text-muted">
           {status === "watching" ? (
-            <span className="truncate">
+            // The store gives way first: above or below target matters more.
+            <span className="shrink-[9999] truncate">
               {game.store}
               <span className="sr-only">, </span>
             </span>
@@ -335,7 +342,7 @@ export function Checks({ kind = "games" }: { kind?: keyof CheckStatus }) {
     { data, error } = useQuery<CheckStatus>(call, "/status", version);
   if (!data || error)
     return (
-      <p className="mt-3 min-h-6 text-muted">
+      <p className="mt-3 min-h-lh text-muted">
         {error && "Check status is unavailable right now."}
       </p>
     );
@@ -344,7 +351,9 @@ export function Checks({ kind = "games" }: { kind?: keyof CheckStatus }) {
   if (health === "ok")
     return (
       <p className="mt-3 text-muted">
-        Prices checked {ago(check!.finished_at)}. Checks run every 12 hours.
+        Prices checked {ago(check!.finished_at)}.
+        {/* On phones a second line would push the page down as it loads. */}
+        <span className="max-sm:hidden"> Checks run every 12 hours.</span>
       </p>
     );
   return (

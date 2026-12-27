@@ -4,11 +4,12 @@ const DAY = 86400000;
 const rupees = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 0,
+  trailingZeroDisplay: "stripIfInteger",
 });
 export const formatMoney = (value: number | null | undefined) =>
   value == null ? "Not checked" : rupees.format(Number(value));
+export const plural = (count: number, one: string) =>
+  `${count} ${one}${count === 1 ? "" : "s"}`;
 
 export type Status = "deal" | "watching" | "stale" | "unknown";
 export function priceStatus(
@@ -73,7 +74,8 @@ export function railPosition(price: number, target: number) {
 
 /** Round axis values covering the data, about four of them. */
 export function ticks(min: number, max: number) {
-  const span = Math.max(max - min, 1),
+  // A price that barely moved must not look like a swing.
+  const span = Math.max(max - min, max / 10, 10),
     power = 10 ** Math.floor(Math.log10(span / 3)),
     step =
       [1, 2, 5, 10].map((n) => n * power).find((n) => span / n <= 4) ??
