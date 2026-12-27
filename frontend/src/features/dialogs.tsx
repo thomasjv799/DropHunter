@@ -132,7 +132,7 @@ export function RemoveDialog({
     <Dialog
       open={!!item}
       onClose={() => onClose()}
-      title={`Remove ${shown?.name ?? ""}?`}
+      title={shown?.copy?.title ?? `Remove ${shown?.name ?? ""}?`}
     >
       {shown && (
         <RemoveForm key={key} item={shown} onClose={() => onClose(shown)} />
@@ -151,14 +151,15 @@ function RemoveForm({
   const { run, busy, error } = useSubmit(async () => {
     await call(item.path, { method: "DELETE" });
     item.onRemoved?.();
-    notify(`${item.name} removed`);
+    notify(item.copy?.done ?? `${item.name} removed`);
     refresh();
     onClose();
   });
   return (
     <>
       <p className="mt-2 text-muted">
-        This stops tracking and permanently deletes its recorded price history.
+        {item.copy?.text ??
+          "This stops tracking and permanently deletes its recorded price history."}
       </p>
       {error && (
         <p role="alert" className="mt-3 text-sm text-danger">
@@ -167,10 +168,10 @@ function RemoveForm({
       )}
       <div className="mt-6 flex justify-end gap-2">
         <Button onClick={onClose} autoFocus>
-          Keep tracking
+          {item.copy?.keep ?? "Keep tracking"}
         </Button>
         <Button variant="destructive" disabled={busy} onClick={run}>
-          {busy ? "Removing…" : "Remove"}
+          {busy ? "Removing…" : (item.copy?.action ?? "Remove")}
         </Button>
       </div>
     </>

@@ -39,7 +39,7 @@ Images contain committed files only. Uncommitted changes produce a warning and a
 
 ## First deployment
 
-Apply the [database migration](dashboard.md#apply-the-additive-migration) first. For every target, also add `https://<DOMAIN>/` to the Supabase redirect URLs and `https://<DOMAIN>` to the Google authorized JavaScript origins.
+Apply the [database migration](dashboard.md#apply-the-additive-migration) first, and the [MCP one](mcp.md#turn-it-on) if AI assistants should connect. For every target, also add `https://<DOMAIN>/` to the Supabase redirect URLs and `https://<DOMAIN>` to the Google authorized JavaScript origins.
 
 ### Self-hosted
 

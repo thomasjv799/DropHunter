@@ -23,6 +23,8 @@ export interface RemoveItem {
   path: string;
   name: string;
   onRemoved?: () => void;
+  /** Wording for things other than tracked items. */
+  copy?: { title: string; text: string; keep: string; action: string; done: string };
 }
 export const Workspace = createContext<WorkspaceContext>(null!);
 export const useWorkspace = () => useContext(Workspace);

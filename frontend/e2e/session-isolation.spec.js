@@ -32,6 +32,7 @@ async function signedIn(page, overrides = {}) {
     "/api/games": { items: [], total: 0, page: 1, limit: 10 },
     "/api/status": { games: null, watches: null },
     "/api/settings": { email: "private-notifications@example.test" },
+    "/api/tokens": { items: [] },
     ...overrides,
   };
   await page.route("**/api/**", (route) => {

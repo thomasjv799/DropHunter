@@ -8,6 +8,7 @@ The web service is independent of the Discord bot. GitHub Actions continues chec
 - Server-paginated game search, filters, sorting, targets, and additions (100-game web limit).
 - Selected-game 7/30/90-day charts with exact timestamps/stores and visible observation gaps.
 - Watch targets and removal, game and watch alerts, check status, CSV export, notification email, themes, sign out.
+- Tokens that let [AI assistants](mcp.md) read or change a watchlist.
 - Optional test SSO sign-in (`SSO_MODE=dummy`) that opens sample data only.
 - Separate in-memory demo with 100 sample games, requiring no credentials.
 
@@ -107,8 +108,7 @@ To add a real provider, implement the interface in `web/sso.py` (`start`, `callb
 
 For AWS, Cloudflare, or a home server, use the deploy command in [hosting](hosting.md). To run the image yourself:
 
-
-Build with `docker build -f Dockerfile.web -t drophunter-web .` and deploy behind an HTTPS reverse proxy on port 8080. The container runs as a non-root user with Gunicorn. Configure health checks against `/healthz`; this is process liveness, not database readiness. Nothing is created in a cloud account until you run a deploy.
+Build with `docker build -f Dockerfile.web -t drophunter-web .` and deploy behind an HTTPS reverse proxy on port 8080. The container runs as a non-root user with Uvicorn, which serves the dashboard and the [MCP endpoint](mcp.md). Configure health checks against `/healthz`; this is process liveness, not database readiness. Nothing is created in a cloud account until you run a deploy.
 
 The API applies a basic per-process limit of 120 authenticated requests/minute/account. Put a shared rate limit at the reverse proxy for internet deployment, particularly before Supabase token verification and game-search calls. The process-local limiter is not a global abuse-prevention service. Search makes one bounded ITAD request; sweeps retain retry behavior. Tokens are kept by the Supabase browser client, so maintain the bundled-script CSP and do not add untrusted scripts. Configure Google as the only enabled sign-in method for dashboard users; approval remains required regardless of provider configuration.
 

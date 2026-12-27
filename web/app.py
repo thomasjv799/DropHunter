@@ -1,4 +1,4 @@
-"""Same-origin dashboard API. Run with gunicorn 'web.app:create_app()'."""
+"""Same-origin dashboard API. Production serves it together with /mcp from web.asgi."""
 
 import csv
 import io
@@ -14,6 +14,7 @@ from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
+import psycopg2
 from dotenv import load_dotenv
 from flask import Flask, Response, g, jsonify, request, send_from_directory
 from flask.json.provider import DefaultJSONProvider
@@ -22,10 +23,12 @@ from werkzeug.exceptions import HTTPException
 
 from utils.itad import search_game
 from web.auth import AuthError, google_config, verify_token
+from web.mcp_tokens import hash_token, is_mcp_token, new_token
 from web.repository import Repository
 from web.sso import is_sso_token, sso_provider
 
 SSO_PATHS = ("/api/sso/start", "/api/sso/callback")
+TOKENS = "/api/tokens"
 MAX_BUCKETS = 2000
 EXPORT_COLUMNS = ("type", "title", "latest_price", "target_price", "store", "last_checked")
 
@@ -154,6 +157,8 @@ def create_app(repository=None, verifier=None):
                 raise AuthError("Test sign-in has no access to stored data.", 403)
             sandbox_limits.check(("user", g.auth_user["id"]))
             return
+        if is_mcp_token(token):  # Never forward one to the sign-in service.
+            raise AuthError("MCP tokens only work at /mcp.")
         user = verify(token)
         g.auth_user = user
         real_limits.check(user["id"])
@@ -184,6 +189,8 @@ def create_app(repository=None, verifier=None):
             return jsonify(error=str(exc)), 403
         if isinstance(exc, ValueError):
             return jsonify(error=str(exc)), 400
+        if isinstance(exc, psycopg2.errors.UndefinedTable) and request.path.startswith(TOKENS):
+            return jsonify(error="Assistant access isn’t set up on this server yet."), 503
         if isinstance(exc, HTTPException):
             return jsonify(error=exc.name), exc.code
         logging.getLogger("drophunter.web").error("Request failed (%s)", type(exc).__name__)
@@ -341,6 +348,28 @@ def create_app(repository=None, verifier=None):
         if email is not None:
             email = email_value(email)
         repo.set_email(g.user_id, email)
+        return jsonify(ok=True)
+
+    @app.get(TOKENS)
+    def tokens():
+        return jsonify(items=repo.tokens(g.auth_user["id"]))
+
+    @app.post(TOKENS)
+    def add_token():
+        data = body()
+        name, write, days = data.get("name"), data.get("can_write", False), data.get("days", 90)
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
+            raise ValueError("Enter a name of up to 60 characters.")
+        if not isinstance(write, bool) or days not in (30, 90, 365):
+            raise ValueError("Invalid access or expiry.")
+        token = new_token()
+        item = repo.add_token(g.auth_user["id"], name.strip(), hash_token(token), write, days)
+        return jsonify(token=token, item=item), 201
+
+    @app.delete(TOKENS + "/<value>")
+    def remove_token(value):
+        if not repo.remove_token(g.auth_user["id"], item_id(value, "token")):
+            return jsonify(error="Token not found."), 404
         return jsonify(ok=True)
 
     @app.get("/")

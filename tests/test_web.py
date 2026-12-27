@@ -9,10 +9,12 @@ from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import psycopg2
 import pytest
 from itsdangerous import URLSafeTimedSerializer
 
 from web.app import create_app
+from web.mcp_tokens import hash_token
 
 UID = "b08b0d32-9b0d-4ac7-b45b-c460853d7023"
 
@@ -449,3 +451,53 @@ def test_export_neutralises_spreadsheet_formulas(client, lead):
     response = http.get("/api/export", headers=BEARER)
     row = list(csv.reader(io.StringIO(response.data.decode(), newline="")))[1]
     assert row[1] == row[4] == "'" + text
+
+
+def test_token_is_shown_once_and_stored_as_a_hash(client):
+    http, repo = client
+    repo.add_token.return_value = {"id": UID, "name": "Laptop"}
+    headers = {"Authorization": "Bearer t"}
+    response = http.post("/api/tokens", json={"name": " Laptop "}, headers=headers)
+    assert response.status_code == 201
+    token = response.json["token"]
+    auth_id, name, stored, can_write, days = repo.add_token.call_args.args
+    assert (auth_id, name, can_write, days) == (UID, "Laptop", False, 90)
+    assert stored == hash_token(token) and token not in str(repo.add_token.call_args)
+    assert response.json["item"] == {"id": UID, "name": "Laptop"}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"name": "  "},
+        {"name": "x" * 61},
+        {"name": 5},
+        {"name": "a", "can_write": "yes"},
+        {"name": "a", "days": 9999},
+        {"name": "a", "days": None},
+        {"name": "a", "days": [30]},
+    ],
+)
+def test_invalid_token_requests_rejected(client, data):
+    http, repo = client
+    response = http.post("/api/tokens", json=data, headers={"Authorization": "Bearer t"})
+    assert response.status_code == 400
+    repo.add_token.assert_not_called()
+
+
+def test_revoking_a_token_is_scoped_to_the_account(client):
+    http, repo = client
+    ident, headers = str(uuid4()), {"Authorization": "Bearer t"}
+    repo.remove_token.return_value = False
+    assert http.delete("/api/tokens/" + ident, headers=headers).status_code == 404
+    repo.remove_token.assert_called_once_with(UID, ident)
+    assert http.delete("/api/tokens/nope", headers=headers).status_code == 400
+
+
+def test_tokens_before_the_migration_explain_themselves(client):
+    http, repo = client
+    repo.tokens.side_effect = psycopg2.errors.UndefinedTable("relation dashboard.mcp_tokens")
+    response = http.get("/api/tokens", headers={"Authorization": "Bearer t"})
+    assert response.status_code == 503 and "set up" in response.json["error"]
+    assert "relation" not in response.text
