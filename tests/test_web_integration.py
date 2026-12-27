@@ -593,3 +593,15 @@ def test_the_database_check_needs_only_the_dashboards_own_migration(repo, monkey
         cur.execute("ALTER TABLE dashboard.moved RENAME TO accounts")
     assert result == 1
     assert "the dashboard migration has not been applied" in capsys.readouterr().out
+
+
+def test_settings_last_for_one_transaction(repo):
+    """A transaction pooler hands the same session to other clients afterwards."""
+    with repo.cursor() as cur:
+        cur.execute("SHOW search_path")
+        assert cur.fetchone()["search_path"] == f"pg_catalog, {os.environ['DB_SCHEMA']}"
+        cur.execute("SHOW statement_timeout")
+        assert cur.fetchone()["statement_timeout"] == "10s"
+        cur.connection.commit()
+        cur.execute("SHOW statement_timeout")
+        assert cur.fetchone()["statement_timeout"] != "10s"

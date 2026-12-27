@@ -16,14 +16,16 @@ class Repository:
         dsn = os.environ.get("DATABASE_URL") or os.environ.get("LOCAL_DB_URL")
         if not dsn:
             raise ValueError("Database is not configured")
-        conn = psycopg2.connect(
-            dsn,
-            connect_timeout=10,
-            options=f"-c search_path=pg_catalog,{schema} -c statement_timeout=10000",
-        )
+        conn = psycopg2.connect(dsn, connect_timeout=10)
         try:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    # Per transaction, because a transaction pooler (Supabase's port 6543) shares
+                    # sessions between clients and need not honour connection options.
+                    cur.execute(
+                        f"SET LOCAL search_path TO pg_catalog,{schema};"
+                        "SET LOCAL statement_timeout TO 10000"
+                    )
                     yield cur
         finally:
             conn.close()
