@@ -88,7 +88,7 @@
   h3 {
     text-wrap: balance;
   }
-  button:not(:disabled),
+  button:not([aria-disabled="true"]),
   select,
   summary {
     cursor: pointer;
@@ -111,7 +111,7 @@
     scale 140ms var(--out),
     background-color 140ms ease,
     opacity 140ms ease;
-  &:active:not(:disabled) {
+  &:active:not([aria-disabled="true"]) {
     scale: 0.97;
   }
 }
@@ -199,8 +199,30 @@ dialog.instant::backdrop {
   .pill {
     transition: none !important;
   }
-  .press:active:not(:disabled) {
+  .press:active:not([aria-disabled="true"]) {
     scale: 1;
     opacity: 0.7;
+  }
+}
+/* High contrast themes drop backgrounds: draw the edges and fill what is selected. */
+@media (forced-colors: active) {
+  button,
+  input,
+  select,
+  .bg-surface,
+  .toast {
+    border: 1px solid;
+  }
+  [aria-pressed="true"],
+  [aria-current="page"],
+  [aria-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    & * {
+      background: none;
+      box-shadow: none;
+      color: inherit;
+    }
   }
 }

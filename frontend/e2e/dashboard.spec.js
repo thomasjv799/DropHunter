@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { button, expect, openSample, test } from "./fixtures.js";
+import { button, expect, openSample, row, test } from "./fixtures.js";
 
 const chart = (page) => page.getByRole("img", { name: /recorded prices/ });
 
@@ -9,7 +9,7 @@ test.describe("desktop", () => {
   test("100 games paginate, search, select, and change date range", async ({
     page,
   }) => {
-    await button(page, "Celeste").click();
+    await row(page, "Celeste").click();
     await expect(chart(page)).toHaveAccessibleName(
       "Celeste: 60 recorded prices in 30 days",
     );
@@ -23,11 +23,11 @@ test.describe("desktop", () => {
     await search.fill("No such game");
     await expect(page.getByText("No matching games")).toBeVisible();
     await search.fill("Hades");
-    await expect(page.getByText("1–1 of 1 games")).toBeVisible();
+    await expect(page.getByText("1 game", { exact: true })).toBeVisible();
   });
 
   test("chart points can be inspected with the keyboard", async ({ page }) => {
-    await button(page, "Celeste").click();
+    await row(page, "Celeste").click();
     const region = page.getByRole("group", { name: /^Price history/ });
     await region.focus();
     await page.keyboard.press("Home");
@@ -40,7 +40,7 @@ test.describe("desktop", () => {
   test("editing target validates inline and updates the selected game", async ({
     page,
   }) => {
-    await button(page, "Celeste").click();
+    await row(page, "Celeste").click();
     await button(page, "Edit target").click();
     const dialog = page.getByRole("dialog", { name: "Edit target" });
     await dialog.getByLabel("Target price").fill("lots");
@@ -67,7 +67,7 @@ test.describe("desktop", () => {
     await add();
     await expect(track.getByRole("alert")).toContainText("100 games");
     await button(track, "Cancel").click();
-    await button(page, "Celeste").click();
+    await row(page, "Celeste").click();
     await button(page, "Remove Celeste").click();
     const confirm = page.getByRole("dialog", { name: "Remove Celeste?" });
     await button(confirm, "Keep tracking").click();
@@ -149,7 +149,7 @@ test.describe("phone", () => {
         () => document.documentElement.scrollWidth <= window.innerWidth,
       );
     expect(await fits()).toBe(true);
-    await button(page, "Celeste").click();
+    await row(page, "Celeste").click();
     const sheet = page.getByRole("dialog", { name: "Game details" });
     await expect(sheet.getByRole("heading", { name: "Celeste" })).toBeVisible();
     await expect(chart(page)).toBeVisible();

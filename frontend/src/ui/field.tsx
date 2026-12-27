@@ -2,7 +2,7 @@ import { useId, type ComponentProps, type ReactNode } from "react";
 import { cn } from "./cn.ts";
 
 export const inputStyle =
-  "h-11 w-full min-w-0 rounded-xl bg-sunken px-3.5 text-base text-ink placeholder:text-muted sm:text-[0.9375rem]";
+  "h-11 w-full min-w-0 rounded-xl bg-sunken px-3.5 text-base text-ellipsis text-ink placeholder:text-muted sm:text-[0.9375rem]";
 
 export function Field({
   label,

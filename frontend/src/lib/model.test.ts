@@ -6,6 +6,7 @@ import {
   formatMoney,
   insights,
   parseTarget,
+  plural,
   priceStatus,
   railPosition,
   RAIL_TARGET,
@@ -42,6 +43,15 @@ test("no history stays empty", () => {
   assert.equal(insights([]), null);
 });
 test("zero is a valid free price", () => assert.equal(formatMoney(0), "₹0"));
+test("paise show two digits or none", () => {
+  assert.equal(formatMoney(2156.8), "₹2,156.80");
+  assert.equal(formatMoney(618.75), "₹618.75");
+  assert.equal(formatMoney(2696), "₹2,696");
+});
+test("one of something is singular", () => {
+  assert.equal(plural(1, "check"), "1 check");
+  assert.equal(plural(0, "check"), "0 checks");
+});
 
 test("insights come only from the recorded observations", () => {
   const at = (price: number, day: number, regular_price = 1000) => ({
@@ -68,9 +78,14 @@ test("the rail puts the target in one place and never overflows", () => {
 });
 test("axis values are round and cover the data", () => {
   assert.deepEqual(ticks(240, 1130), [0, 500, 1000, 1500]);
-  const flat = ticks(500, 500);
-  assert.ok(flat[0] <= 500 && flat.at(-1)! >= 500);
-  for (const price of [0, 499, 500]) assert.ok(ticks(price, price).length > 1);
+  // A price that never moved gets a scale in whole rupees, not in paise.
+  assert.deepEqual(ticks(450, 450), [440, 460]);
+  assert.deepEqual(ticks(0, 0), [0, 5]);
+  for (const price of [1, 499, 129999.5]) {
+    const flat = ticks(price, price);
+    assert.ok(flat.length > 1 && flat[0] <= price && flat.at(-1)! >= price);
+    assert.ok(flat.every(Number.isInteger));
+  }
 });
 test("silent schedules are reported as overdue", () => {
   const now = Date.parse("2026-12-24T00:00:00Z");
