@@ -1,12 +1,22 @@
 """Real PostgreSQL authorization and 100-game query contracts (CI disposable DB)."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import httpx2
 import psycopg2
 import pytest
+import requests
+from mcp.client import Client
+from mcp.client.auth import OAuthClientProvider
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
 
+from tests.test_mcp import READ_TOOLS, WRITE_TOOLS, rpc, serve
+from web.asgi import create_app
 from web.mcp_tokens import hash_token
 from web.repository import Repository
 
@@ -29,7 +39,8 @@ def repo(request, monkeypatch):
         cur.execute((ROOT / "db/migrations/20260915180826_cloud_notifications.sql").read_text())
         migration = (ROOT / "supabase/migrations/20260926121657_dashboard_access.sql").read_text()
         tokens = (ROOT / "supabase/migrations/20261224213000_mcp_tokens.sql").read_text()
-        for sql in (migration, migration, tokens, tokens):
+        oauth = (ROOT / "supabase/migrations/20261227090000_mcp_oauth.sql").read_text()
+        for sql in (migration, migration, tokens, tokens, oauth, oauth):
             cur.execute(sql)
         cur.execute(
             "INSERT INTO allowed_users (user_id) VALUES (%s),(%s) ON CONFLICT DO NOTHING",
@@ -290,3 +301,206 @@ def test_mcp_token_limit_ignores_expired_ones(repo):
         assert cur.fetchone()["relrowsecurity"] is True
     repo.add_token(account, "Extra", hash_token("extra"), False, 30)
     assert len(repo.tokens(account)) == 10
+
+
+APP, BACK = hash_token("app"), "https://claude.ai/cb"
+
+
+def connect(repo, account, name="Claude", code="code", can_write=False):
+    repo.add_grant(account, APP, name, BACK, "proof", can_write, hash_token(code))
+
+
+def collect(repo, code="code", access="access", refresh="refresh", **changes):
+    args = {"client": APP, "back": BACK, "proof": "proof", **changes}
+    return repo.redeem_code(
+        hash_token(code), args["client"], args["back"], args["proof"], *pair(access, refresh)
+    )
+
+
+def pair(access, refresh):
+    return hash_token(access), hash_token(refresh), 3600
+
+
+def refresh(repo, old, new, client=APP):
+    return repo.redeem_refresh(hash_token(old), client, *pair("access-" + new, new))
+
+
+def test_a_code_works_once_and_only_for_its_app(repo):
+    account = link_account(repo, OWNER)
+    connect(repo, account, can_write=True)
+    assert repo.grants(account) == []  # Not connected until the app collects its tokens.
+    for wrong in ({"client": hash_token("b")}, {"back": BACK + "/x"}, {"proof": "guess"}):
+        assert collect(repo, **wrong) is None
+    assert collect(repo) == {"can_write": True}
+    live = repo.grant_account(hash_token("access"))
+    assert (live["discord_id"], live["can_write"]) == (OWNER, True)
+    # The three kinds of secret are not interchangeable.
+    for other in ("code", "refresh"):
+        assert repo.grant_account(hash_token(other)) is None
+    assert refresh(repo, "access", "x") is None
+    (item,) = repo.grants(account)
+    assert item["name"] == "Claude" and item["last_used_at"] and item["expires_at"]
+    assert not {"client_hash", "redirect_uri", "code_challenge"} & set(item)
+    # A second use means the code leaked: the app is disconnected.
+    assert collect(repo, access="a2", refresh="r2") is None
+    assert repo.grant_account(hash_token("access")) is None
+    assert repo.grants(account) == []
+
+
+def test_old_codes_neither_work_nor_disconnect_anything(repo):
+    account = link_account(repo, OWNER)
+    connect(repo, account)
+    assert collect(repo)
+    connect(repo, account, code="late")
+    with repo.cursor() as cur:
+        cur.execute("UPDATE dashboard.mcp_grant_tokens SET expires_at=now() WHERE kind='code'")
+    assert collect(repo, code="late", access="a2", refresh="r2") is None
+    assert collect(repo, access="a3", refresh="r3") is None
+    assert repo.grant_account(hash_token("access"))
+
+
+def test_refresh_tokens_rotate_and_a_replay_disconnects(repo):
+    account = link_account(repo, OWNER)
+    connect(repo, account)
+    collect(repo)
+    assert refresh(repo, "refresh", "r1", client=hash_token("b")) is None
+    assert refresh(repo, "refresh", "r1") == {"can_write": False}
+    assert refresh(repo, "refresh", "r2")  # A lost answer may be asked for again.
+    assert repo.grant_account(hash_token("access-r1"))
+    with repo.cursor() as cur:
+        cur.execute(
+            "UPDATE dashboard.mcp_grant_tokens SET used_at=now()-interval '1 minute' "
+            "WHERE used_at IS NOT NULL AND kind='refresh'"
+        )
+    assert refresh(repo, "refresh", "r3") is None
+    assert repo.grant_account(hash_token("access-r1")) is None
+    assert refresh(repo, "r1", "r4") is None
+
+
+def test_parallel_use_of_one_code_issues_tokens_once(repo):
+    connect(repo, link_account(repo, OWNER))
+    with ThreadPoolExecutor(6) as pool:
+        results = list(
+            pool.map(lambda i: collect(repo, access=f"a{i}", refresh=f"r{i}"), range(6))
+        )
+    assert len([r for r in results if r]) == 1
+
+
+def test_connected_apps_follow_the_accounts_permission(repo):
+    mine, other = link_account(repo, OWNER), link_account(repo, OTHER)
+    connect(repo, other)
+    collect(repo)
+    (item,) = repo.grants(other)
+    assert repo.grants(mine) == [] and repo.remove_grant(mine, item["id"]) is False
+    for off, on in (
+        (
+            "DELETE FROM allowed_users WHERE user_id=%s",
+            "INSERT INTO allowed_users (user_id) VALUES (%s)",
+        ),
+        (
+            "UPDATE dashboard.accounts SET approved=false WHERE discord_id=%s",
+            "UPDATE dashboard.accounts SET approved=true WHERE discord_id=%s",
+        ),
+    ):
+        with repo.cursor() as cur:
+            cur.execute(off, (OTHER,))
+        assert repo.grant_account(hash_token("access")) is None
+        assert refresh(repo, "refresh", "r1") is None
+        with repo.cursor() as cur:
+            cur.execute(on, (OTHER,))
+        assert repo.grant_account(hash_token("access"))
+    repo.revoke_grant(hash_token("refresh"), hash_token("b"))
+    assert repo.grants(other)
+    repo.revoke_grant(hash_token("refresh"), APP)
+    assert repo.grants(other) == [] and repo.grant_account(hash_token("access")) is None
+
+
+def test_connection_limit_ignores_abandoned_ones(repo):
+    account = link_account(repo, OWNER)
+    for i in range(20):
+        connect(repo, account, code=f"c{i}")
+    with pytest.raises(ValueError, match="up to 20"):
+        connect(repo, account, code="extra")
+    with repo.cursor() as cur:
+        cur.execute(
+            "UPDATE dashboard.mcp_grant_tokens SET expires_at=now() WHERE token_hash=%s",
+            (hash_token("c0"),),
+        )
+        cur.execute(
+            "SELECT bool_and(relrowsecurity) AS on FROM pg_class WHERE relname LIKE 'mcp_grant%' "
+            "AND relkind='r'"
+        )
+        assert cur.fetchone()["on"] is True
+    connect(repo, account, code="extra")
+
+
+class Storage:
+    tokens = client = None
+
+    async def get_tokens(self):
+        return self.tokens
+
+    async def set_tokens(self, tokens):
+        self.tokens = tokens
+
+    async def get_client_info(self):
+        return self.client
+
+    async def set_client_info(self, client):
+        self.client = client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("can_write", [False, True])
+async def test_the_official_client_signs_in_by_itself(repo, monkeypatch, can_write):
+    """Discovery, registration, consent, PKCE, use, refresh and disconnecting, over HTTP."""
+    monkeypatch.setenv("WEB_SECRET_KEY", "test-signing-secret-of-enough-length")
+    account, storage, answer = link_account(repo, OWNER), Storage(), {}
+    session = {"Authorization": "Bearer session"}
+    app = create_app(repository=repo, verifier=lambda token: {"id": account})
+    with serve(app) as url:
+
+        async def browser(address):
+            response = requests.post(
+                url + "/api/authorize",
+                json={"query": urlsplit(address).query, "approve": True, "can_write": can_write},
+                headers=session,
+                timeout=5,
+            )
+            query = parse_qs(urlsplit(response.json()["redirect_url"]).query)
+            answer.update({k: v[0] for k, v in query.items()})
+
+        async def callback():
+            return AuthorizationCodeResult(**answer)
+
+        async def tools():
+            auth = OAuthClientProvider(
+                url + "/mcp",
+                OAuthClientMetadata(client_name="Test", redirect_uris=["http://127.0.0.1:9/cb"]),
+                storage,
+                browser,
+                callback,
+            )
+            async with httpx2.AsyncClient(auth=auth) as http:
+                async with Client(streamable_http_client(url + "/mcp", http_client=http)) as mcp:
+                    return {t.name for t in (await mcp.list_tools()).tools}
+
+        assert await tools() == (READ_TOOLS | WRITE_TOOLS if can_write else READ_TOOLS)
+        first = storage.tokens
+        form = {
+            "grant_type": "refresh_token",
+            "client_id": storage.client.client_id,
+            "refresh_token": first.refresh_token,
+            "resource": url + "/mcp",
+        }
+        renewed = requests.post(url + "/token", data=form, timeout=5).json()
+        assert renewed["scope"] == first.scope
+        assert rpc(url, renewed["access_token"]).status_code == 200
+        (item,) = requests.get(url + "/api/connections", headers=session, timeout=5).json()["items"]
+        assert (item["name"], item["can_write"]) == ("Test", can_write)
+        path = url + "/api/connections/" + item["id"]
+        assert requests.delete(path, headers=session, timeout=5).status_code == 200
+        assert rpc(url, renewed["access_token"]).status_code == 401
+        form["refresh_token"] = renewed["refresh_token"]
+        gone = requests.post(url + "/token", data=form, timeout=5)
+        assert gone.json()["error"] == "invalid_grant"
