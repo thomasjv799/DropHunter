@@ -88,7 +88,10 @@ jobs:
       - name: Lint and test the deploy command
         run: |
           shellcheck -x infra/deploy infra/targets/*.sh infra/tests/*.sh
+          # Excluded: notes about the wizard library at its top, which is kept as is.
+          shellcheck -x -e SC1087,SC2317,SC2329 infra/selfhosted/setup.sh
           infra/tests/deploy_test.sh
+          infra/tests/setup_test.sh
       - name: Self-hosted Compose config
         run: |
           infra/deploy selfhosted plan --env-file infra/tests/fixture.env

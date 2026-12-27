@@ -26,7 +26,7 @@ Without the migrations the dashboard works as before, `/mcp` answers 503 to any 
 Give the app the address `https://<DOMAIN>/mcp` and nothing else. It opens DropHunter in the browser, where you sign in with Google and choose **Read only** or **Read and change**.
 
 - **Claude Code:** `claude mcp add --transport http drophunter https://<DOMAIN>/mcp`, then `/mcp` to sign in.
-- **Claude on the web, desktop, or phone:** add a custom connector with that address. Leave the client ID and secret empty.
+- **Claude on the web, desktop, or phone:** add a custom connector with that address. Leave the client ID and secret empty. Claude [connects from Anthropic's servers](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), so this needs a public address on port 443. It cannot reach a [private Tailscale address](hosting.md#self-hosted); Claude Code on your own device can.
 
 The person must already have an approved dashboard account. **Settings → AI assistants** lists connected apps and disconnects them. An app stays connected until it goes unused for 30 days.
 
