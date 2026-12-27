@@ -1,5 +1,5 @@
 import { Download, Gamepad2, Pencil, Trash2, Watch } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { messageOf } from "../lib/api.ts";
 import { setTheme, useQuery, useTheme, type Theme } from "../lib/hooks.ts";
 import { ago, formatMoney, priceStatus } from "../lib/model.ts";
@@ -257,12 +257,10 @@ function EmailForm() {
       call,
       "/settings",
     ),
-    [email, setEmail] = useState(""),
+    [edited, setEdited] = useState<string | null>(null),
     [problem, setProblem] = useState<string | null>(null),
-    [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (data) setEmail(data.email ?? "");
-  }, [data]);
+    [busy, setBusy] = useState(false),
+    email = edited ?? data?.email ?? "";
   if (error) return <LoadError message={error} onRetry={retry} />;
   return (
     <form
@@ -294,7 +292,7 @@ function EmailForm() {
         disabled={!data}
         value={email}
         onChange={(e) => {
-          setEmail(e.target.value);
+          setEdited(e.target.value);
           setProblem(null);
         }}
         error={problem}

@@ -22,7 +22,13 @@ import { cn } from "../ui/cn.ts";
 import { Segmented } from "../ui/segmented.tsx";
 import { useToasts } from "../ui/toast.tsx";
 import { Brand } from "./SignIn.tsx";
-import { Workspace, type CloseItem, type RemoveItem, type TargetItem } from "./context.ts";
+import {
+  Workspace,
+  type CloseItem,
+  type RemoveItem,
+  type TargetItem,
+  type TrackItem,
+} from "./context.ts";
 import { RemoveDialog, TargetDialog, TrackDialog } from "./dialogs.tsx";
 import { Overview, type Selection } from "./Overview.tsx";
 import { Palette } from "./Palette.tsx";
@@ -71,7 +77,7 @@ export function WorkspaceView({
     [target, setTarget] = useState<TargetItem | null>(null),
     [removal, setRemoval] = useState<RemoveItem | null>(null),
     [palette, setPalette] = useState(false),
-    [track, setTrack] = useState({ open: false, title: "" });
+    [track, setTrack] = useState<TrackItem | null>(null);
   const refresh = useCallback(() => setVersion((n) => n + 1), []);
   const context = useMemo(
     () => ({
@@ -114,7 +120,7 @@ export function WorkspaceView({
         }}
         onTrack={(title) => {
           go("games");
-          setTrack({ open: true, title });
+          setTrack({ title });
         }}
       />
       <a
@@ -172,7 +178,7 @@ export function WorkspaceView({
           <Overview
             selection={selection}
             onSelect={setSelection}
-            onTrack={() => setTrack({ open: true, title: "" })}
+            onTrack={() => setTrack({ title: "" })}
           />
         )}
         {page === "watches" && <Watches />}
@@ -201,11 +207,7 @@ export function WorkspaceView({
           </button>
         ))}
       </nav>
-      <TrackDialog
-        open={track.open}
-        initial={track.title}
-        onClose={() => setTrack((t) => ({ ...t, open: false }))}
-      />
+      <TrackDialog item={track} onClose={closeItem(setTrack)} />
       <TargetDialog item={target} onClose={closeItem(setTarget)} />
       <RemoveDialog item={removal} onClose={closeItem(setRemoval)} />
       {toaster}

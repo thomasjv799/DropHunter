@@ -9,6 +9,7 @@ import {
   type CloseItem,
   type RemoveItem,
   type TargetItem,
+  type TrackItem,
 } from "./context.ts";
 
 /** Keeps the last content while a dialog closes; each opening gets a fresh key. */
@@ -179,26 +180,22 @@ function RemoveForm({
 }
 
 export function TrackDialog({
-  open,
-  initial,
+  item,
   onClose,
 }: {
-  open: boolean;
-  initial: string;
-  onClose: () => void;
+  item: TrackItem | null;
+  onClose: CloseItem<TrackItem>;
 }) {
-  const [session, setSession] = useState(0),
-    current = useRef(0);
-  useEffect(() => {
-    if (open) setSession(++current.current);
-  }, [open]);
+  const { item: shown, key } = useLast(item);
   return (
-    <Dialog open={open} onClose={onClose} title="Track a PC game">
-      <TrackForm
-        key={session}
-        initial={initial}
-        onClose={() => session === current.current && onClose()}
-      />
+    <Dialog open={!!item} onClose={() => onClose()} title="Track a PC game">
+      {shown && (
+        <TrackForm
+          key={key}
+          initial={shown.title}
+          onClose={() => onClose(shown)}
+        />
+      )}
     </Dialog>
   );
 }

@@ -158,6 +158,27 @@ test("tracking a game twice says its target did not change", async ({ page }) =>
   ).toBeVisible();
 });
 
+test("a dialog keeps what is typed the moment it opens", async ({ page }) => {
+  await openSample(page);
+  // From inside the page: a test step would usually come too late to notice.
+  const typed = page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        new MutationObserver((_, observer) => {
+          if (!document.querySelector("dialog[open]")) return;
+          observer.disconnect();
+          document.execCommand("insertText", false, "alpha");
+          setTimeout(
+            () => resolve(document.querySelector("dialog[open] input").value),
+            200,
+          );
+        }).observe(document, { subtree: true, attributeFilter: ["open"] }),
+      ),
+  );
+  await button(page, "Track a game").click();
+  expect(await typed).toBe("alpha");
+});
+
 test("a pressed button keeps keyboard focus while it works", async ({ page }) => {
   let release,
     searches = 0;
