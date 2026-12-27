@@ -56,6 +56,15 @@ export interface McpToken {
   expires_at: string;
   last_used_at: string | null;
 }
+/** An app connected by signing in. It expires unless the app keeps using it. */
+export type Connection = McpToken;
+/** An app asking to connect. `destination` is checked by the server; `name` is not. */
+export interface ConnectionRequest {
+  name: string;
+  destination: string;
+  may_write: boolean;
+  problem: string | null;
+}
 export interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;

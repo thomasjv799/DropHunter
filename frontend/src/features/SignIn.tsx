@@ -53,9 +53,12 @@ export interface SignInState {
 }
 export function SignIn({
   state,
+  connecting,
   onDemo,
 }: {
   state: SignInState;
+  /** Signing in to let another app in, so sample data is no use. */
+  connecting: boolean;
   onDemo: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
@@ -147,7 +150,11 @@ export function SignIn({
           ) : (
             <>
               <h2 className="text-xl font-semibold tracking-tight">
-                {state.pending ? "Waiting for approval" : "Sign in"}
+                {state.pending
+                  ? "Waiting for approval"
+                  : connecting
+                    ? "Sign in to connect an app"
+                    : "Sign in"}
               </h2>
               <p
                 role="status"
@@ -156,7 +163,9 @@ export function SignIn({
                 {message ??
                   (state.loading
                     ? "Connecting to the sign-in service…"
-                    : "Access needs the owner’s approval, and is linked to your Discord watchlist.")}
+                    : connecting
+                      ? "You’ll choose what the app can do before it gets any access."
+                      : "Access needs the owner’s approval, and is linked to your Discord watchlist.")}
               </p>
               <div className="space-y-2.5">
                 {state.pending ? (
@@ -190,7 +199,7 @@ export function SignIn({
                       <GoogleMark />
                       Continue with Google
                     </Button>
-                    {state.sso && (
+                    {state.sso && !connecting && (
                       <Button
                         size="lg"
                         className="w-full"
@@ -204,16 +213,18 @@ export function SignIn({
                   </>
                 )}
               </div>
-              <div className="mt-5 border-t border-line pt-4">
-                <Button
-                  variant="ghost"
-                  className="w-full"
-                  disabled={busy}
-                  onClick={() => act(onDemo)}
-                >
-                  Explore with sample data
-                </Button>
-              </div>
+              {!connecting && (
+                <div className="mt-5 border-t border-line pt-4">
+                  <Button
+                    variant="ghost"
+                    className="w-full"
+                    disabled={busy}
+                    onClick={() => act(onDemo)}
+                  >
+                    Explore with sample data
+                  </Button>
+                </div>
+              )}
             </>
           )}
         </section>
