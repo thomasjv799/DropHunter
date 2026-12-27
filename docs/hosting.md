@@ -51,7 +51,7 @@ cd DropHunter
 infra/selfhosted/setup.sh
 ```
 
-It asks for each missing setting and tests it, starts the dashboard, gives it an HTTPS address in your Tailscale network, and walks you through Google sign-in and your own approval. Nothing is opened to the internet, and an HTTPS address that another service uses is left alone. Stop whenever you like: the next run keeps what is saved. To update later, run `git pull`, then `infra/deploy selfhosted up`.
+It asks for each missing setting and tests it, starts the dashboard, gives it an HTTPS address in your Tailscale network, and walks you through Google sign-in and your own approval. Nothing is opened to the internet, so Claude on the web or phone [cannot connect to it](mcp.md#by-signing-in). An HTTPS address that another service uses is left alone. Stop whenever you like: the next run keeps what is saved. To update later, run `git pull`, then `infra/deploy selfhosted up`.
 
 **On a public domain:**
 

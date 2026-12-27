@@ -37,14 +37,13 @@ def check_database():
         with Repository().cursor() as cur:
             cur.execute(
                 """SELECT to_regclass('games') IS NOT NULL AS tracker,
-                to_regclass('dashboard.accounts') IS NOT NULL
-                AND to_regclass('dashboard.mcp_tokens') IS NOT NULL AS dashboard"""
+                to_regclass('dashboard.accounts') IS NOT NULL AS dashboard"""
             )
             found = cur.fetchone()
             if not found["tracker"]:
                 return False, "connected, but the tracker's tables are not in DB_SCHEMA"
             if not found["dashboard"]:
-                return False, "connected, but supabase/migrations has not been applied"
+                return False, "connected, but the dashboard migration has not been applied"
             owner = os.environ.get("OWNER_ID")
             if not owner:
                 return True, "working"

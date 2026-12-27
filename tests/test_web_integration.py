@@ -577,3 +577,19 @@ def test_admin_checks_the_database(repo, monkeypatch, capsys):
     # Without Supabase's user list, the owner is told where to look instead.
     assert admin.main(["accounts"]) == 1
     assert "Authentication → Users" in capsys.readouterr().err
+
+
+def test_the_database_check_needs_only_the_dashboards_own_migration(repo, monkeypatch, capsys):
+    monkeypatch.setattr(admin, "load_dotenv", lambda: None)
+    with repo.cursor() as cur:
+        cur.execute(
+            "DROP TABLE dashboard.mcp_grant_tokens, dashboard.mcp_grants, dashboard.mcp_tokens"
+        )
+    assert admin.main(["check", "database"]) == 0  # AI assistants are optional.
+    with repo.cursor() as cur:
+        cur.execute("ALTER TABLE dashboard.accounts RENAME TO moved")
+    result = admin.main(["check", "database"])
+    with repo.cursor() as cur:
+        cur.execute("ALTER TABLE dashboard.moved RENAME TO accounts")
+    assert result == 1
+    assert "the dashboard migration has not been applied" in capsys.readouterr().out
