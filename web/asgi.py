@@ -10,6 +10,7 @@ import anyio
 from a2wsgi import WSGIMiddleware
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
@@ -102,11 +103,10 @@ def create_app(repository=None, verifier=None):
     repo = repository or Repository()
     dashboard = create_dashboard(repository=repo, verifier=verifier)
     mcp = McpEndpoint(repo)
+    # AWS's load balancer does not compress, so the dashboard does it on every host.
+    pages = GZipMiddleware(WSGIMiddleware(dashboard, workers=DASHBOARD_THREADS), compresslevel=6)
 
     return Starlette(
-        routes=[
-            Route("/mcp", mcp),
-            Mount("/", WSGIMiddleware(dashboard, workers=DASHBOARD_THREADS)),
-        ],
+        routes=[Route("/mcp", mcp), Mount("/", pages)],
         lifespan=mcp.lifespan,
     )
