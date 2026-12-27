@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Connect } from "./features/Connect.tsx";
 import { SignIn, type SignInState } from "./features/SignIn.tsx";
 import { WorkspaceView } from "./features/WorkspaceView.tsx";
 import {
@@ -21,6 +22,13 @@ interface Session {
   account: string;
   banner?: string;
 }
+/** The app's request while someone is connecting one, kept in the address like any page. */
+const connection = () =>
+  location.pathname === "/authorize" ? location.search : null;
+// Google returns to "/", so the request waits here during that round trip.
+const CONNECTION = "drophunter-connection";
+const leave = () =>
+  location.assign(connection() === null ? "/" : location.href);
 const DEMO = "Sample workspace. Changes stay in this tab and reset on reload.";
 
 export function App() {
@@ -32,6 +40,7 @@ export function App() {
       sso: false,
       pending: null,
     }),
+    [connecting, setConnecting] = useState(connection),
     auth = useRef<SupabaseClient>(null),
     // Bumped whenever the workspace changes, so late responses are ignored.
     generation = useRef(0);
@@ -58,7 +67,7 @@ export function App() {
                 retry: openGoogle,
                 signOut: async () => {
                   await auth.current!.auth.signOut();
-                  location.assign("/");
+                  leave();
                 },
               }
             : null,
@@ -86,7 +95,9 @@ export function App() {
   useEffect(() => {
     let current = true;
     const started = generation.current;
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(
+      connection() === null ? location.search : "",
+    );
     (async () => {
       const config = await getConfig();
       if (!current) return;
@@ -97,6 +108,9 @@ export function App() {
         setSignIn((s) => ({
           ...s,
           google: async () => {
+            const waiting = connection();
+            if (waiting === null) sessionStorage.removeItem(CONNECTION);
+            else sessionStorage.setItem(CONNECTION, waiting);
             const { error } = await auth.current!.auth.signInWithOAuth({
               provider: "google",
               options: { redirectTo: location.origin + "/" },
@@ -109,7 +123,8 @@ export function App() {
         history.replaceState(null, "", "/");
         await finishSso(params);
       }
-      const token = config.sso && ssoToken();
+      // Test sign-in has no data to share with an app.
+      const token = config.sso && connection() === null && ssoToken();
       if (token) {
         try {
           const me = await ssoIdentity(token);
@@ -126,7 +141,16 @@ export function App() {
       }
       if (!auth.current) return;
       const { data, error } = await auth.current.auth.getSession();
-      if (location.search) history.replaceState(null, "", "/" + location.hash);
+      if (params.has("error") || params.has("code")) {
+        const waiting = sessionStorage.getItem(CONNECTION);
+        sessionStorage.removeItem(CONNECTION);
+        if (waiting !== null) {
+          history.replaceState(null, "", "/authorize" + waiting);
+          if (current) setConnecting(waiting);
+        }
+      }
+      if (location.search && connection() === null)
+        history.replaceState(null, "", "/" + location.hash);
       if (error) throw error;
       if (!data.session && (params.has("error") || params.has("code")))
         throw new Error("Google sign-in didn’t finish. Please try again.");
@@ -137,9 +161,7 @@ export function App() {
         (error) =>
           current && setSignIn((s) => ({ ...s, message: messageOf(error) })),
       )
-      .finally(
-        () => current && setSignIn((s) => ({ ...s, loading: false })),
-      );
+      .finally(() => current && setSignIn((s) => ({ ...s, loading: false })));
     return () => {
       current = false;
     };
@@ -149,9 +171,22 @@ export function App() {
     return (
       <SignIn
         state={signIn}
+        connecting={connecting !== null}
         onDemo={async () => {
           history.replaceState(null, "", "/");
           await openSample("Sample workspace", DEMO);
+        }}
+      />
+    );
+  if (connecting !== null)
+    return (
+      <Connect
+        call={session.call}
+        account={session.account}
+        request={connecting}
+        onSwitch={async () => {
+          await auth.current?.auth.signOut();
+          leave();
         }}
       />
     );

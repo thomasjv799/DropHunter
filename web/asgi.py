@@ -17,7 +17,8 @@ from starlette.routing import Mount, Route
 from web.app import RateLimiter
 from web.app import create_app as create_dashboard
 from web.auth import AuthError
-from web.mcp_tokens import SCOPE_KEY, hash_token, well_formed
+from web.mcp_tokens import ACCESS, SCOPE_KEY, hash_token, well_formed
+from web.oauth import challenge
 from web.repository import Repository
 
 logger = logging.getLogger("drophunter.mcp")
@@ -69,19 +70,25 @@ class McpEndpoint:
             raise AuthError("Origin not allowed.", 403)
         scheme, _, token = headers.get("authorization", "").partition(" ")
         token = token.strip()
-        account = None
-        if scheme.lower() == "bearer" and well_formed(token):
+        account = lookup = None
+        if scheme.lower() == "bearer":
+            if well_formed(token):
+                lookup = self.repo.token_account
+            elif well_formed(token, ACCESS):
+                lookup = self.repo.grant_account
+        if lookup:
             account = await anyio.to_thread.run_sync(
-                self.repo.token_account, hash_token(token), limiter=self.threads
+                lookup, hash_token(token), limiter=self.threads
             )
         if not account:
-            raise AuthError("A valid DropHunter MCP token is required.")
+            raise AuthError("Sign in to DropHunter, or use a valid DropHunter MCP token.")
         self.limits.check(account["discord_id"])
         return account
 
     async def __call__(self, scope, receive, send):
+        headers = Headers(scope=scope)
         try:
-            account = await self.authenticate(Headers(scope=scope))
+            account = await self.authenticate(headers)
             server = await self.server_for(account)
         except AuthError as exc:
             status, message = exc.status, str(exc)
@@ -91,7 +98,8 @@ class McpEndpoint:
         else:
             await server({**scope, SCOPE_KEY: account["discord_id"]}, receive, send)
             return
-        extra = {401: {"WWW-Authenticate": "Bearer"}, 429: {"Retry-After": "60"}}
+        sign_in = challenge(headers.get("host"), rejected="authorization" in headers)
+        extra = {401: {"WWW-Authenticate": sign_in}, 429: {"Retry-After": "60"}}
         await JSONResponse(
             {"error": message},
             status,

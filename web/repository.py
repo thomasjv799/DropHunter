@@ -106,6 +106,139 @@ class Repository:
             )
             return cur.fetchone() is not None
 
+    def grant_account(self, token_hash):
+        """The permitted account behind a live access token of a connected app."""
+        with self.cursor() as cur:
+            cur.execute(
+                """SELECT c.id,c.can_write,a.discord_id FROM dashboard.mcp_grant_tokens t
+                JOIN dashboard.mcp_grants c ON c.id=t.grant_id
+                JOIN dashboard.accounts a ON a.auth_id=c.auth_id
+                WHERE t.token_hash=%s AND t.kind='access' AND t.expires_at>now()
+                AND a.approved=true""",
+                (token_hash,),
+            )
+            account = self._permitted(cur, cur.fetchone())
+            if account:
+                cur.execute(
+                    """UPDATE dashboard.mcp_grants SET last_used_at=now() WHERE id=%s AND
+                    (last_used_at IS NULL OR last_used_at < now()-interval '1 minute')""",
+                    (account["id"],),
+                )
+            return account
+
+    def grants(self, auth_id):
+        """Connected apps. One that never collected its tokens is left out."""
+        with self.cursor() as cur:
+            cur.execute(
+                """SELECT c.id,c.client_name AS name,c.can_write,c.created_at,c.last_used_at,
+                max(t.expires_at) AS expires_at FROM dashboard.mcp_grants c
+                JOIN dashboard.mcp_grant_tokens t ON t.grant_id=c.id AND t.kind='refresh'
+                AND t.used_at IS NULL AND t.expires_at>now()
+                WHERE c.auth_id=%s GROUP BY c.id ORDER BY c.created_at DESC,c.id""",
+                (auth_id,),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def add_grant(self, auth_id, client_hash, name, redirect_uri, challenge, can_write, code_hash):
+        with self.cursor() as cur:
+            # Lock the account so parallel requests cannot exceed the limit.
+            cur.execute(
+                "SELECT 1 FROM dashboard.accounts WHERE auth_id=%s FOR UPDATE", (auth_id,)
+            )
+            cur.execute(
+                """DELETE FROM dashboard.mcp_grants c WHERE auth_id=%s AND NOT EXISTS (
+                SELECT 1 FROM dashboard.mcp_grant_tokens t
+                WHERE t.grant_id=c.id AND t.used_at IS NULL AND t.expires_at>now())""",
+                (auth_id,),
+            )
+            cur.execute(
+                "SELECT count(*) AS n FROM dashboard.mcp_grants WHERE auth_id=%s", (auth_id,)
+            )
+            if cur.fetchone()["n"] >= 20:
+                raise ValueError("You can connect up to 20 apps. Disconnect one in Settings first.")
+            cur.execute(
+                """INSERT INTO dashboard.mcp_grants
+                (auth_id,client_hash,client_name,redirect_uri,code_challenge,can_write)
+                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+                (auth_id, client_hash, name, redirect_uri, challenge, can_write),
+            )
+            cur.execute(
+                """INSERT INTO dashboard.mcp_grant_tokens (token_hash,grant_id,kind,expires_at)
+                VALUES (%s,%s,'code',now()+interval '1 minute')""",
+                (code_hash, cur.fetchone()["id"]),
+            )
+
+    def redeem_code(self, code_hash, client_hash, redirect_uri, challenge, *issued):
+        with self.cursor() as cur:
+            grant = self._redeemable(cur, "code", code_hash, client_hash)
+            if not grant or grant["code_challenge"] != challenge:
+                return None
+            if redirect_uri is not None and grant["redirect_uri"] != redirect_uri:
+                return None
+            return self._issue(cur, grant, code_hash, *issued)
+
+    def redeem_refresh(self, refresh_hash, client_hash, *issued):
+        with self.cursor() as cur:
+            grant = self._redeemable(cur, "refresh", refresh_hash, client_hash)
+            return self._issue(cur, grant, refresh_hash, *issued) if grant else None
+
+    def _redeemable(self, cur, kind, token_hash, client_hash):
+        """The grant behind an unused code or refresh token, locked. A replay means that someone
+        else may hold a copy, so it disconnects the app."""
+        cur.execute(
+            """SELECT c.id,c.can_write,c.redirect_uri,c.code_challenge,a.discord_id,
+            t.expires_at>now() AS live,t.used_at IS NOT NULL AS used,
+            t.used_at>now()-interval '30 seconds' AS just_used
+            FROM dashboard.mcp_grant_tokens t JOIN dashboard.mcp_grants c ON c.id=t.grant_id
+            JOIN dashboard.accounts a ON a.auth_id=c.auth_id
+            WHERE t.token_hash=%s AND t.kind=%s AND c.client_hash=%s AND a.approved=true
+            FOR UPDATE OF t,c""",
+            (token_hash, kind, client_hash),
+        )
+        grant = cur.fetchone()
+        # An app may refresh twice at once, or retry after losing the answer.
+        if not grant or not grant["live"]:
+            return None
+        if grant["used"] and not (kind == "refresh" and grant["just_used"]):
+            cur.execute("DELETE FROM dashboard.mcp_grants WHERE id=%s", (grant["id"],))
+            return None
+        return self._permitted(cur, grant)
+
+    @staticmethod
+    def _issue(cur, grant, spent_hash, access_hash, refresh_hash, access_seconds):
+        cur.execute(
+            """UPDATE dashboard.mcp_grant_tokens SET used_at=coalesce(used_at,now())
+            WHERE token_hash=%s""",
+            (spent_hash,),
+        )
+        cur.execute(
+            "DELETE FROM dashboard.mcp_grant_tokens WHERE grant_id=%s AND expires_at<=now()",
+            (grant["id"],),
+        )
+        cur.execute(
+            """INSERT INTO dashboard.mcp_grant_tokens (token_hash,grant_id,kind,expires_at)
+            VALUES (%s,%s,'access',now()+%s*interval '1 second'),
+            (%s,%s,'refresh',now()+interval '30 days')""",
+            (access_hash, grant["id"], access_seconds, refresh_hash, grant["id"]),
+        )
+        return {"can_write": grant["can_write"]}
+
+    def remove_grant(self, auth_id, grant_id):
+        with self.cursor() as cur:
+            cur.execute(
+                "DELETE FROM dashboard.mcp_grants WHERE id=%s AND auth_id=%s RETURNING id",
+                (grant_id, auth_id),
+            )
+            return cur.fetchone() is not None
+
+    def revoke_grant(self, token_hash, client_hash):
+        with self.cursor() as cur:
+            cur.execute(
+                """DELETE FROM dashboard.mcp_grants c USING dashboard.mcp_grant_tokens t
+                WHERE t.grant_id=c.id AND t.token_hash=%s AND c.client_hash=%s""",
+                (token_hash, client_hash),
+            )
+
     def list_games(self, user, query="", status="all", sort="name", page=1, limit=10):
         orders = {
             "name": "lower(title),id",

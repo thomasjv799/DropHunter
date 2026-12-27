@@ -8,7 +8,7 @@ The web service is independent of the Discord bot. GitHub Actions continues chec
 - Server-paginated game search, filters, sorting, targets, and additions (100-game web limit).
 - Selected-game 7/30/90-day charts with exact timestamps/stores and visible observation gaps.
 - Watch targets and removal, game and watch alerts, check status, CSV export, notification email, themes, sign out.
-- Tokens that let [AI assistants](mcp.md) read or change a watchlist.
+- [AI assistants](mcp.md) that read or change a watchlist, connected by signing in or with a token.
 - Optional test SSO sign-in (`SSO_MODE=dummy`) that opens sample data only.
 - Separate in-memory demo with 100 sample games, requiring no credentials.
 
@@ -56,7 +56,7 @@ Set these in the deployment environment or an uncommitted `.env`:
 | `DB_SCHEMA` | `public` for Supabase, `drophunter` for home-server tables |
 | `SUPABASE_URL` | Project HTTPS URL |
 | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_...` key from Supabase API settings; never a secret/service-role key |
-| `WEB_SECRET_KEY` | At least 32 random characters; signs expiring game selections, same value across workers |
+| `WEB_SECRET_KEY` | At least 32 random characters; signs expiring game selections and the client IDs of [connected apps](mcp.md#security), same value across workers |
 | `OWNER_ID` | Existing owner Discord ID |
 | `ITAD_API_KEY` | Game search key |
 | `SSO_MODE` | Empty (off) or `dummy`; see [Test SSO](#test-sso) |

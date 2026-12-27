@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -22,7 +23,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from web import mcp_server
 from web.asgi import create_app
-from web.mcp_tokens import hash_token, new_token
+from web.mcp_tokens import ACCESS, CODE, REFRESH, hash_token, new_token
 
 USER = "123456789012345678"
 GAME = UUID("0b0c9e5e-7a0e-4f0c-9d55-111111111111")
@@ -63,19 +64,28 @@ def server():
         ],
         "total": 1,
     }
+    repo.grant_account.return_value = None
+    app = create_app(repository=repo, verifier=Mock(side_effect=AssertionError("not for MCP")))
+    with serve(app) as url:
+        yield url, repo
+
+
+@contextmanager
+def serve(app):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    app = create_app(repository=repo, verifier=Mock(side_effect=AssertionError("not for MCP")))
     running = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
     thread = threading.Thread(target=running.run)
     thread.start()
     while not running.started:
         assert thread.is_alive()
         time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}", repo
-    running.should_exit = True
-    thread.join()
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        running.should_exit = True
+        thread.join()
 
 
 async def with_client(url, token, action, mode="auto"):
@@ -214,13 +224,31 @@ async def test_failures_leak_nothing(server, caplog, monkeypatch):
     assert "OperationalError" in caplog.text and "hunter2" not in caplog.text
 
 
-@pytest.mark.parametrize("token", [None, "junk", "dhmcp_short", "a.jwt.token"])
-def test_malformed_tokens_are_refused_without_a_query(server, token):
+@pytest.mark.parametrize(
+    "token",
+    [None, "junk", "dhmcp_short", "a.jwt.token", "dhoat_x", new_token(REFRESH), new_token(CODE)],
+)
+def test_malformed_tokens_are_refused_without_a_query(server, token, monkeypatch):
     url, repo = server
+    monkeypatch.setenv("WEB_SECRET_KEY", "")
     response = rpc(url, token)
     assert response.status_code == 401
     assert response.headers["WWW-Authenticate"] == "Bearer"
     repo.token_account.assert_not_called()
+    repo.grant_account.assert_not_called()
+
+
+def test_refusals_point_to_sign_in(server, monkeypatch):
+    url, repo = server
+    monkeypatch.setenv("WEB_SECRET_KEY", "test-signing-secret-of-enough-length")
+    metadata = f'resource_metadata="{url}/.well-known/oauth-protected-resource/mcp"'
+    assert rpc(url, None).headers["WWW-Authenticate"] == "Bearer " + metadata
+    expired = rpc(url, new_token(ACCESS))
+    assert expired.status_code == 401
+    assert expired.headers["WWW-Authenticate"] == 'Bearer error="invalid_token", ' + metadata
+    assert requests.get(metadata.split('"')[1], timeout=5).json()["resource"] == url + "/mcp"
+    repo.grant_account.return_value = {"discord_id": USER, "can_write": False}
+    assert rpc(url, new_token(ACCESS)).status_code == 200
 
 
 def test_unknown_or_revoked_token_is_refused(server):

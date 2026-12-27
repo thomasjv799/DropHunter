@@ -22,6 +22,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.exceptions import HTTPException
 
 from utils.itad import search_game
+from web import oauth
 from web.auth import AuthError, google_config, verify_token
 from web.mcp_tokens import hash_token, is_mcp_token, new_token
 from web.repository import Repository
@@ -29,6 +30,7 @@ from web.sso import is_sso_token, sso_provider
 
 SSO_PATHS = ("/api/sso/start", "/api/sso/callback")
 TOKENS = "/api/tokens"
+ASSISTANT_PATHS = (TOKENS, oauth.CONNECTIONS, oauth.CONSENT)
 MAX_BUCKETS = 2000
 EXPORT_COLUMNS = ("type", "title", "latest_price", "target_price", "store", "last_checked")
 
@@ -193,7 +195,9 @@ def create_app(repository=None, verifier=None):
             return jsonify(error=str(exc)), 403
         if isinstance(exc, ValueError):
             return jsonify(error=str(exc)), 400
-        if isinstance(exc, psycopg2.errors.UndefinedTable) and request.path.startswith(TOKENS):
+        if isinstance(exc, psycopg2.errors.UndefinedTable) and request.path.startswith(
+            ASSISTANT_PATHS
+        ):
             return jsonify(error="Assistant access isn’t set up on this server yet."), 503
         if isinstance(exc, HTTPException):
             return jsonify(error=exc.name), exc.code
@@ -376,7 +380,20 @@ def create_app(repository=None, verifier=None):
             return jsonify(error="Token not found."), 404
         return jsonify(ok=True)
 
+    @app.get(oauth.CONNECTIONS)
+    def connections():
+        return jsonify(items=repo.grants(g.auth_user["id"]))
+
+    @app.delete(oauth.CONNECTIONS + "/<value>")
+    def disconnect(value):
+        if not repo.remove_grant(g.auth_user["id"], item_id(value, "app")):
+            return jsonify(error="App not found."), 404
+        return jsonify(ok=True)
+
+    oauth.add_routes(app, repo)
+
     @app.get("/")
+    @app.get("/authorize")
     def index():
         return send_from_directory(static, "index.html")
 

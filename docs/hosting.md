@@ -39,7 +39,7 @@ Images contain committed files only. Uncommitted changes produce a warning and a
 
 ## First deployment
 
-Apply the [database migration](dashboard.md#apply-the-additive-migration) first, and the [MCP one](mcp.md#turn-it-on) if AI assistants should connect. For every target, also add `https://<DOMAIN>/` to the Supabase redirect URLs.
+Apply the [database migration](dashboard.md#apply-the-additive-migration) first, and the [MCP ones](mcp.md#turn-it-on) if AI assistants should connect. For every target, also add `https://<DOMAIN>/` to the Supabase redirect URLs.
 
 ### Self-hosted
 
@@ -116,7 +116,7 @@ Bring the new host up and test it before removing the old one. The database does
 
 ## Changing secrets
 
-Edit the settings file and run `up` again; it replaces the running containers. Then revoke the old credential at its provider, since AWS keeps the previous secret version. Replacing `WEB_SECRET_KEY` only interrupts game searches and dummy SSO sessions in progress.
+Edit the settings file and run `up` again; it replaces the running containers. Then revoke the old credential at its provider, since AWS keeps the previous secret version. Replacing `WEB_SECRET_KEY` interrupts game searches and dummy SSO sessions in progress. [Connected AI apps](mcp.md#security) keep working, but must be added again before they can sign in anew.
 
 ## Rolling back
 
