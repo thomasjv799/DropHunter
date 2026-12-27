@@ -151,7 +151,7 @@ Never use a production database for tests.
 ## Documentation
 
 - [Dashboard setup, Google sign-in, approvals, deployment, and rollback](docs/dashboard.md)
-- [Hosting on AWS, Cloudflare, or a home server](docs/hosting.md)
+- [Hosting on AWS, Cloudflare, or a home server](docs/hosting.md), with a [guided setup](docs/hosting.md#self-hosted) for your own server
 - [AI assistants: MCP setup, tools, and security](docs/mcp.md)
 - [Discord commands, cloud scheduling, notifications, and home-server recovery](docs/operations.md)
 - [Dashboard revamp design](docs/superpowers/specs/2026-12-24-dashboard-revamp-design.md) and [original security requirements](docs/superpowers/specs/2026-09-26-dashboard-design.md)

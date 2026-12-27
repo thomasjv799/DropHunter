@@ -39,14 +39,26 @@ Images contain committed files only. Uncommitted changes produce a warning and a
 
 ## First deployment
 
-Apply the [database migration](dashboard.md#apply-the-additive-migration) first, and the [MCP one](mcp.md#turn-it-on) if AI assistants should connect. For every target, also add `https://<DOMAIN>/` to the Supabase redirect URLs and `https://<DOMAIN>` to the Google authorized JavaScript origins.
+Apply the [database migration](dashboard.md#apply-the-additive-migration) first, and the [MCP one](mcp.md#turn-it-on) if AI assistants should connect. For every target, also add `https://<DOMAIN>/` to the Supabase redirect URLs.
 
 ### Self-hosted
+
+**Only for your own devices, through Tailscale.** A guided setup fills in the settings and takes you through every step, with Supabase as the database. On a server with Docker, Git, Python 3 and a connected Tailscale:
+
+```sh
+git clone https://github.com/thomasjv799/DropHunter.git
+cd DropHunter
+infra/selfhosted/setup.sh
+```
+
+It asks for each missing setting and tests it, starts the dashboard, gives it an HTTPS address in your Tailscale network, and walks you through Google sign-in and your own approval. Nothing is opened to the internet, and an HTTPS address that another service uses is left alone. Stop whenever you like: the next run keeps what is saved. To update later, run `git pull`, then `infra/deploy selfhosted up`.
+
+**On a public domain:**
 
 1. Point `DOMAIN` at the machine and forward ports 80 and 443 to it. Caddy obtains and renews the certificate.
 2. Run `infra/deploy selfhosted plan`, then `up`.
 
-**No public ports?** Set `SELFHOSTED_MODE=tunnel`. Caddy is left out and the dashboard listens only on `127.0.0.1:LOCAL_PORT`. Point a Cloudflare Tunnel or Tailscale HTTPS proxy at it; sign-in needs HTTPS.
+**Through another tunnel:** set `SELFHOSTED_MODE=tunnel`. Caddy is left out and the dashboard listens only on `127.0.0.1:LOCAL_PORT`. Point the tunnel at it; sign-in needs HTTPS.
 
 **PostgreSQL on the same machine:** inside a container, `localhost` is the container. Use the `drophunter` schema and this host name:
 
@@ -92,7 +104,7 @@ Wrangler prints a deprecation warning about container scheduling. The replacemen
 Bring the new host up and test it before removing the old one. The database does not move.
 
 1. Copy the settings to a second file, such as `infra/new.env`, and `chmod 600` it. Give it a temporary `DOMAIN` such as `new.example.com`, and set `ENABLE_BOT=false`. For AWS, use a certificate that covers both names.
-2. Add the temporary origin to the Supabase redirect URLs and Google JavaScript origins.
+2. Add the temporary address to the Supabase redirect URLs.
 3. Run `infra/deploy <new> plan --env-file infra/new.env`, then `up`. Open the temporary address, sign in, and check your watchlist.
 4. Move the real name:
    - **To aws:** change the DNS record to the load balancer.
@@ -100,7 +112,7 @@ Bring the new host up and test it before removing the old one. The database does
    - **To cloudflare:** set the real `DOMAIN` and run `up` again; it replaces the DNS record.
 5. If the bot moves too: set `ENABLE_BOT=false` for the old host and run `up` there, and only then set `ENABLE_BOT=true` for the new host and run `up`.
 6. Check sign-in on the real name. Keep the old host until DNS caches have expired, then run `infra/deploy <old> down` with the old settings file.
-7. Remove the temporary name from Supabase and Google. Update the Supabase Site URL if the real address changed.
+7. Remove the temporary address from Supabase. If the real address changed, update it there too.
 
 ## Changing secrets
 
@@ -124,4 +136,4 @@ This deploys the application from that commit with today's settings and infrastr
 
 ## What has been checked
 
-CI lints the command, tests it against stand-ins for the cloud tools, validates the Compose, Terraform, and Wrangler configuration, and type-checks the Worker, all without credentials. The self-hosted stack and the Cloudflare Worker with its container were also run locally with fake settings. **Nothing has been deployed to a real AWS or Cloudflare account**, so treat the first `up` there as a trial and watch it.
+CI lints the command, tests it against stand-ins for the cloud tools, validates the Compose, Terraform, and Wrangler configuration, and type-checks the Worker, all without credentials. The self-hosted stack and the Cloudflare Worker with its container were also run locally with fake settings, and the guided setup was rehearsed with real Docker and Tailscale on a private test network, with stand-ins for Supabase, Google and IsThereAnyDeal. **Nothing has been deployed to a real AWS or Cloudflare account**, so treat the first `up` there as a trial and watch it.

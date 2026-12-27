@@ -7,6 +7,7 @@ from uuid import uuid4
 import psycopg2
 import pytest
 
+from web import admin
 from web.mcp_tokens import hash_token
 from web.repository import Repository
 
@@ -290,3 +291,75 @@ def test_mcp_token_limit_ignores_expired_ones(repo):
         assert cur.fetchone()["relrowsecurity"] is True
     repo.add_token(account, "Extra", hash_token("extra"), False, 30)
     assert len(repo.tokens(account)) == 10
+
+
+@pytest.fixture
+def signed_in(repo):
+    """A stand-in for Supabase's user list, which the plain test database lacks."""
+    people = {name: str(uuid4()) for name in ("owner", "email-only", "unconfirmed")}
+    with repo.cursor() as cur:
+        cur.execute(
+            """CREATE SCHEMA auth;
+            CREATE TABLE auth.users (id uuid PRIMARY KEY, email text,
+              email_confirmed_at timestamptz, created_at timestamptz DEFAULT now());
+            CREATE TABLE auth.identities (user_id uuid REFERENCES auth.users, provider text)"""
+        )
+        for name, auth_id in people.items():
+            cur.execute(
+                "INSERT INTO auth.users VALUES (%s,%s,CASE WHEN %s THEN now() END)",
+                (auth_id, f"{name}@example.com", name != "unconfirmed"),
+            )
+            cur.execute(
+                "INSERT INTO auth.identities VALUES (%s,%s)",
+                (auth_id, "email" if name == "email-only" else "google"),
+            )
+    yield people["owner"]
+    with repo.cursor() as cur:
+        cur.execute("DROP SCHEMA auth CASCADE")
+
+
+def test_admin_approves_a_waiting_google_account(repo, signed_in, monkeypatch, capsys):
+    monkeypatch.setattr(admin, "load_dotenv", lambda: None)
+
+    def run(*args):
+        return admin.main(list(args)), capsys.readouterr().out
+
+    waiting = f"waiting\t{signed_in}\towner@example.com\n"
+    assert run("accounts") == (0, waiting)
+    assert repo.account(signed_in) is None
+    assert run("approve", signed_in, "--discord-id", OWNER, "--by", "test")[0] == 0
+    assert run("accounts") == (0, waiting.replace("waiting", "owner"))
+    assert repo.account(signed_in)["discord_id"] == OWNER
+    assert run("revoke", signed_in, "--by", "test")[0] == 0
+    assert run("accounts") == (0, waiting)
+    assert repo.account(signed_in) is None
+    assert run("approve", signed_in, "--discord-id", OTHER, "--by", "test")[0] == 0
+    assert run("accounts") == (0, waiting.replace("waiting", "approved"))
+
+
+def test_a_discord_id_moves_only_after_its_old_account_is_revoked(repo, monkeypatch, capsys):
+    monkeypatch.setattr(admin, "load_dotenv", lambda: None)
+    first, second = str(uuid4()), str(uuid4())
+
+    def approve(account):
+        return admin.main(["approve", account, "--discord-id", OWNER, "--by", "test"])
+
+    assert approve(first) == 0
+    assert approve(second) == 1
+    assert "Revoke that one first" in capsys.readouterr().err
+    assert repo.account(first)["discord_id"] == OWNER and repo.account(second) is None
+
+    assert admin.main(["revoke", first, "--by", "test"]) == 0
+    assert approve(second) == 0
+    assert repo.account(second)["discord_id"] == OWNER and repo.account(first) is None
+
+
+def test_admin_checks_the_database(repo, monkeypatch, capsys):
+    monkeypatch.setattr(admin, "load_dotenv", lambda: None)
+    repo.add_game(OWNER, "Mine", "itad-mine", 500)
+    repo.add_game(OTHER, "Not mine", "itad-other", 500)
+    assert admin.main(["check", "database"]) == 0
+    assert "(the owner's games: 1, watches: 0)" in capsys.readouterr().out
+    # Without Supabase's user list, the owner is told where to look instead.
+    assert admin.main(["accounts"]) == 1
+    assert "Authentication → Users" in capsys.readouterr().err

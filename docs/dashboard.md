@@ -63,6 +63,8 @@ Set these in the deployment environment or an uncommitted `.env`:
 
 The web service does not need the Discord bot token or AI keys. It stores email preferences; the existing scheduler needs Resend credentials to deliver email. Generate the signing secret with `python -c 'import secrets; print(secrets.token_urlsafe(48))'` and save it privately.
 
+`python -m web.admin check` tests the database, the game search key, Supabase and Google sign-in, and says what is wrong without showing any value.
+
 ## Apply the additive migration
 
 Back up the database first. For existing cloud tracking, the earlier cloud-notifications migration must already be applied. Set the search path to the correct tracker schema:
@@ -79,14 +81,20 @@ For the home server substitute `search_path=drophunter`. Fresh databases also ne
 1. In Google Cloud, configure OAuth branding/audience and create a **Web application** OAuth client. Use the minimum `openid`, email, and profile scopes. If the app is in testing, add approved test users there too.
 2. Set Google's authorized callback to `https://<project-ref>.supabase.co/auth/v1/callback`.
 3. In Supabase **Authentication → Sign In / Providers → Google**, enable Google and save its client ID/secret. Keep these out of this repository and frontend.
-4. Set the Supabase Site URL to the dashboard HTTPS origin. Add only exact needed callback destinations such as `https://dashboard.example.com/` (and localhost during development). Avoid wildcard production redirects.
-5. Set the Google authorized JavaScript origin to the dashboard origin.
-6. Sign in. The account remains pending with no data access. In Supabase **Authentication → Users**, independently verify the Google identity and copy its Supabase user UUID.
-7. Verify which existing Discord user owns that watchlist. As the administrator, run:
+4. In Supabase **Authentication → URL Configuration**, add the exact dashboard address, such as `https://dashboard.example.com/`, to the redirect URLs (and localhost during development). Avoid wildcard production redirects. The Site URL can stay as it is; another app in the same project may rely on it.
+5. Sign in. The account remains pending with no data access. As the administrator, list who signed in, newest first, with their state (`owner`, `approved` or `waiting`), Supabase user UUID and email:
+
+```sh
+python -m web.admin accounts
+```
+
+6. Verify that the Google identity is who you expect, and which existing Discord user owns that watchlist. Then run:
 
 ```sh
 python -m web.admin approve SUPABASE_USER_UUID --discord-id VERIFIED_DISCORD_ID --by OWNER_IDENTIFIER
 ```
+
+Google only ever sees Supabase's callback address, so the authorized JavaScript origin that some guides mention is not needed. On a self-hosted server, put `docker exec drophunter-web-1` in front of these commands.
 
 Non-owner Discord IDs must also be on the existing `allowed_users` list. The CLI requires trusted database credentials; it is intentionally not a public endpoint. One Google account maps to one Discord account and each Discord account maps to at most one Google account. Do not accept identity claims from an unverified requester. To revoke:
 
@@ -94,7 +102,7 @@ Non-owner Discord IDs must also be on the existing `allowed_users` list. The CLI
 python -m web.admin revoke SUPABASE_USER_UUID --by OWNER_IDENTIFIER
 ```
 
-Users can click **Check approval again** after approval. Revocation blocks subsequent API requests, including previously issued access tokens. The mapping stores current approval metadata; it is not an immutable audit trail.
+To move a Discord account to another Google account, revoke the old one first, then approve the new one. Users can click **Check approval again** after approval. Revocation blocks subsequent API requests, including previously issued access tokens. The mapping stores current approval metadata; it is not an immutable audit trail.
 
 Reference: [Supabase Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google).
 
