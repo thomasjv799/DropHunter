@@ -7,6 +7,7 @@ from uuid import uuid4
 import psycopg2
 import pytest
 
+from web.mcp_tokens import hash_token
 from web.repository import Repository
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="No test Postgres")
@@ -27,8 +28,9 @@ def repo(request, monkeypatch):
         cur.execute(f"SET search_path TO {schema}")
         cur.execute((ROOT / "db/migrations/20260915180826_cloud_notifications.sql").read_text())
         migration = (ROOT / "supabase/migrations/20260926121657_dashboard_access.sql").read_text()
-        cur.execute(migration)
-        cur.execute(migration)
+        tokens = (ROOT / "supabase/migrations/20261224213000_mcp_tokens.sql").read_text()
+        for sql in (migration, migration, tokens, tokens):
+            cur.execute(sql)
         cur.execute(
             "INSERT INTO allowed_users (user_id) VALUES (%s),(%s) ON CONFLICT DO NOTHING",
             (OWNER, OTHER),
@@ -224,3 +226,67 @@ def test_export_holds_every_row_of_one_user(repo):
         5000,
         "Swiss Time House",
     )
+
+
+def link_account(repo, discord_id):
+    auth_id = str(uuid4())
+    with repo.cursor() as cur:
+        cur.execute(
+            """INSERT INTO dashboard.accounts (auth_id,discord_id,approved,approved_by)
+            VALUES (%s,%s,true,'test')""",
+            (auth_id, discord_id),
+        )
+    return auth_id
+
+
+def test_mcp_tokens_follow_the_accounts_permission(repo):
+    mine, other = link_account(repo, OWNER), link_account(repo, OTHER)
+    first, second = hash_token("one"), hash_token("two")
+    item = repo.add_token(mine, "Laptop", first, True, 30)
+    repo.add_token(other, "Phone", second, False, 90)
+    assert "token_hash" not in item and item["last_used_at"] is None
+    account = repo.token_account(first)
+    assert (account["discord_id"], account["can_write"]) == (OWNER, True)
+    assert repo.tokens(mine)[0]["last_used_at"] is not None
+    assert [t["name"] for t in repo.tokens(other)] == ["Phone"]
+    assert repo.token_account(hash_token("unknown")) is None
+    # Someone else's token cannot be revoked; your own stops working at once.
+    assert repo.remove_token(other, item["id"]) is False
+    assert repo.remove_token(mine, item["id"]) is True
+    assert repo.token_account(first) is None
+    # Losing Discord access, dashboard approval, or time each disables a token.
+    for off, on in (
+        (
+            "DELETE FROM allowed_users WHERE user_id=%s",
+            "INSERT INTO allowed_users (user_id) VALUES (%s)",
+        ),
+        (
+            "UPDATE dashboard.accounts SET approved=false WHERE discord_id=%s",
+            "UPDATE dashboard.accounts SET approved=true WHERE discord_id=%s",
+        ),
+    ):
+        assert repo.token_account(second)
+        with repo.cursor() as cur:
+            cur.execute(off, (OTHER,))
+        assert repo.token_account(second) is None
+        with repo.cursor() as cur:
+            cur.execute(on, (OTHER,))
+    with repo.cursor() as cur:
+        cur.execute("UPDATE dashboard.mcp_tokens SET expires_at=now() WHERE auth_id=%s", (other,))
+    assert repo.token_account(second) is None
+
+
+def test_mcp_token_limit_ignores_expired_ones(repo):
+    account = link_account(repo, OWNER)
+    for i in range(10):
+        repo.add_token(account, f"Token {i}", hash_token(str(i)), False, 30)
+    with pytest.raises(ValueError, match="up to 10"):
+        repo.add_token(account, "Extra", hash_token("extra"), False, 30)
+    with repo.cursor() as cur:
+        cur.execute("UPDATE dashboard.mcp_tokens SET expires_at=now() WHERE name='Token 0'")
+        cur.execute(
+            "SELECT relrowsecurity FROM pg_class WHERE oid='dashboard.mcp_tokens'::regclass"
+        )
+        assert cur.fetchone()["relrowsecurity"] is True
+    repo.add_token(account, "Extra", hash_token("extra"), False, 30)
+    assert len(repo.tokens(account)) == 10

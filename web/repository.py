@@ -35,14 +35,76 @@ class Repository:
                 "WHERE auth_id=%s AND approved=true",
                 (auth_id,),
             )
-            row = cur.fetchone()
-            if not row:
+            return self._permitted(cur, cur.fetchone())
+
+    @staticmethod
+    def _permitted(cur, row):
+        """The approved account, unless its Discord access has been revoked."""
+        if not row:
+            return None
+        if row["discord_id"] != os.environ.get("OWNER_ID"):
+            cur.execute("SELECT 1 FROM allowed_users WHERE user_id=%s", (row["discord_id"],))
+            if not cur.fetchone():
                 return None
-            if row["discord_id"] != os.environ.get("OWNER_ID"):
-                cur.execute("SELECT 1 FROM allowed_users WHERE user_id=%s", (row["discord_id"],))
-                if not cur.fetchone():
-                    return None
-            return dict(row)
+        return dict(row)
+
+    def token_account(self, token_hash):
+        """The permitted account behind a live MCP token, checked on every request."""
+        with self.cursor() as cur:
+            cur.execute(
+                """SELECT t.id,t.can_write,a.discord_id FROM dashboard.mcp_tokens t
+                JOIN dashboard.accounts a ON a.auth_id=t.auth_id
+                WHERE t.token_hash=%s AND t.expires_at>now() AND a.approved=true""",
+                (token_hash,),
+            )
+            account = self._permitted(cur, cur.fetchone())
+            if account:
+                cur.execute(
+                    """UPDATE dashboard.mcp_tokens SET last_used_at=now() WHERE id=%s AND
+                    (last_used_at IS NULL OR last_used_at < now()-interval '1 minute')""",
+                    (account["id"],),
+                )
+            return account
+
+    def tokens(self, auth_id):
+        with self.cursor() as cur:
+            cur.execute(
+                """SELECT id,name,can_write,created_at,expires_at,last_used_at
+                FROM dashboard.mcp_tokens WHERE auth_id=%s ORDER BY created_at DESC,id""",
+                (auth_id,),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    def add_token(self, auth_id, name, token_hash, can_write, days):
+        with self.cursor() as cur:
+            # Lock the account so parallel requests cannot exceed the limit.
+            cur.execute(
+                "SELECT 1 FROM dashboard.accounts WHERE auth_id=%s FOR UPDATE", (auth_id,)
+            )
+            cur.execute(
+                "DELETE FROM dashboard.mcp_tokens WHERE auth_id=%s AND expires_at<=now()",
+                (auth_id,),
+            )
+            cur.execute(
+                "SELECT count(*) AS n FROM dashboard.mcp_tokens WHERE auth_id=%s", (auth_id,)
+            )
+            if cur.fetchone()["n"] >= 10:
+                raise ValueError("You can have up to 10 tokens. Revoke one first.")
+            cur.execute(
+                """INSERT INTO dashboard.mcp_tokens (auth_id,name,token_hash,can_write,expires_at)
+                VALUES (%s,%s,%s,%s,now()+%s*interval '1 day')
+                RETURNING id,name,can_write,created_at,expires_at,last_used_at""",
+                (auth_id, name, token_hash, can_write, days),
+            )
+            return dict(cur.fetchone())
+
+    def remove_token(self, auth_id, token_id):
+        with self.cursor() as cur:
+            cur.execute(
+                "DELETE FROM dashboard.mcp_tokens WHERE id=%s AND auth_id=%s RETURNING id",
+                (token_id, auth_id),
+            )
+            return cur.fetchone() is not None
 
     def list_games(self, user, query="", status="all", sort="name", page=1, limit=10):
         orders = {

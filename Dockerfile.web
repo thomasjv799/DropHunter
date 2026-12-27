@@ -15,4 +15,6 @@ COPY utils/ ./utils/
 COPY --from=frontend /build/web/static/ ./web/static/
 USER app
 EXPOSE 8080
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "2", "--threads", "4", "--timeout", "30", "web.app:create_app()"]
+# One process: these hosts have a fraction of a CPU, so a second only slows the start.
+# Connections stay open longer than a load balancer keeps them idle (60 s on AWS).
+CMD ["uvicorn", "web.asgi:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--no-server-header", "--timeout-keep-alive", "75", "--timeout-graceful-shutdown", "20"]

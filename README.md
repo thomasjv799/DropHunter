@@ -8,7 +8,7 @@ set a target in INR, and get notified when the price qualifies.
 
 [![CI](https://github.com/thomasjv799/DropHunter/actions/workflows/ci.yml/badge.svg)](https://github.com/thomasjv799/DropHunter/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Dashboard setup](docs/dashboard.md) · [Hosting](docs/hosting.md) · [Tracker operations](docs/operations.md) · [Issues](https://github.com/thomasjv799/DropHunter/issues)
+[Quick start](#quick-start) · [Dashboard setup](docs/dashboard.md) · [Hosting](docs/hosting.md) · [AI assistants](docs/mcp.md) · [Tracker operations](docs/operations.md) · [Issues](https://github.com/thomasjv799/DropHunter/issues)
 
 ![DropHunter dashboard showing a selected game's price history and a searchable, paginated watchlist](docs/images/dashboard.jpg)
 
@@ -24,6 +24,7 @@ set a target in INR, and get notified when the price qualifies.
 - **Get deal alerts:** scheduled checks send Discord DMs, with optional per-user email. Use a custom target or the provider's historical low. Alerts still send when AI commentary is unavailable.
 - **Use natural language:** manage games and Swiss Time House watches through an approved Discord DM conversation, with per-user memory.
 - **Keep access private:** Google sign-in requires owner approval and an explicit link to the user's Discord watchlist. Users only access their own records. An optional test SSO provider shows the flow for a future identity provider and opens sample data only.
+- **Ask your own AI assistant:** a production [MCP endpoint](docs/mcp.md) lets Claude Code and other MCP apps read a watchlist, or change it if the token allows.
 - **Run where it fits:** game checks run on GitHub-hosted or self-hosted runners; the dashboard and bot deploy independently, to AWS, Cloudflare (dashboard only), or a home server with [one command](docs/hosting.md).
 
 ## Screenshots
@@ -151,6 +152,7 @@ Never use a production database for tests.
 
 - [Dashboard setup, Google sign-in, approvals, deployment, and rollback](docs/dashboard.md)
 - [Hosting on AWS, Cloudflare, or a home server](docs/hosting.md)
+- [AI assistants: MCP setup, tools, and security](docs/mcp.md)
 - [Discord commands, cloud scheduling, notifications, and home-server recovery](docs/operations.md)
 - [Dashboard revamp design](docs/superpowers/specs/2026-12-24-dashboard-revamp-design.md) and [original security requirements](docs/superpowers/specs/2026-09-26-dashboard-design.md)
 - [Open issues and planned improvements](https://github.com/thomasjv799/DropHunter/issues)

@@ -48,6 +48,14 @@ export interface GamePage {
   page: number;
   limit: number;
 }
+export interface McpToken {
+  id: string;
+  name: string;
+  can_write: boolean;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+}
 export interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;

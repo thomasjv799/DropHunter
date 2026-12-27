@@ -16,6 +16,7 @@ import {
   TargetRail,
 } from "./bits.tsx";
 import { useRestoreFocus, useWorkspace } from "./context.ts";
+import { Assistants } from "./Assistants.tsx";
 import { Checks } from "./Overview.tsx";
 
 const Heading = ({
@@ -207,6 +208,12 @@ export function SettingsPage({
           text="Sent alongside your Discord messages once the server’s email provider is set up."
         >
           <EmailForm />
+        </Panel>
+        <Panel
+          title="AI assistants"
+          text="Let Claude and other MCP apps read your watchlist, and change it if you allow that."
+        >
+          <Assistants />
         </Panel>
         <Panel title="Appearance" text="Saved on this device.">
           <Segmented

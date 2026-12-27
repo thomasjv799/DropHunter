@@ -1,5 +1,5 @@
 import { toCsv } from "./model.ts";
-import type { Call, Game, Point, Watch } from "./types.ts";
+import type { Call, Game, McpToken, Point, Watch } from "./types.ts";
 
 const names = [
   "EVERSPACE 2",
@@ -31,6 +31,7 @@ const round = (value: number) => Math.round(value / 50) * 50 - 1;
 /** The sample workspace: everything lives in this closure and vanishes with the page. */
 export function createDemo(email: string): Call {
   let notifications: string | null = null;
+  let tokens: McpToken[] = [];
   let games: Game[] = Array.from({ length: 100 }, (_, i) => {
     const regular = round(900 + ((i * 731) % 3200)),
       price =
@@ -118,6 +119,22 @@ export function createDemo(email: string): Call {
     if (resource === "settings") {
       if (method === "PATCH") notifications = data.email;
       return { email: notifications };
+    }
+    if (resource === "tokens") {
+      if (method === "DELETE") tokens = tokens.filter((t) => t.id !== id);
+      if (method === "POST") {
+        const item: McpToken = {
+          id: crypto.randomUUID(),
+          name: data.name,
+          can_write: data.can_write,
+          created_at: hoursAgo(0),
+          expires_at: hoursAgo(-24 * data.days),
+          last_used_at: null,
+        };
+        tokens = [item, ...tokens];
+        return { token: "dhmcp_sample-token-that-opens-nothing", item };
+      }
+      return { items: tokens };
     }
     if (resource === "export")
       return new Blob(
