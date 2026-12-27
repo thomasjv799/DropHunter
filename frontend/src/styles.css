@@ -4,6 +4,7 @@
 :root {
   color-scheme: light dark;
   --canvas: light-dark(#f5f5f7, #0e0e10);
+  --canvas-dimmed: light-dark(#b1b1b2, #060607);
   --surface: light-dark(#ffffff, #1a1a1d);
   --sunken: light-dark(#e9e9ed, #29292e);
   --raised: light-dark(#ffffff, #3a3a41);
@@ -79,6 +80,7 @@
     overflow: hidden;
   }
   body {
+    background: var(--canvas);
     font-size: 0.9375rem;
     line-height: 1.45;
     min-height: 100dvh;
@@ -151,9 +153,18 @@ dialog.sheet[open]:not(.closing)::backdrop {
     opacity: 0;
   }
 }
+/* A backdrop can't cover the space kept for the scroll bar, so the page dims
+   itself there, to the colour --canvas has behind one. The body hides the rest. */
+html:has(dialog[open]) {
+  transition: background-color 220ms ease;
+}
+html:has(dialog[open]:not(.closing)) {
+  background: var(--canvas-dimmed);
+}
 /* The palette is a keyboard tool used many times a day: it appears instantly. */
 dialog.instant,
-dialog.instant::backdrop {
+dialog.instant::backdrop,
+html:has(dialog.instant[open]) {
   transition: none;
 }
 .toast {
