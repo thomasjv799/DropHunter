@@ -252,6 +252,39 @@ test("watch names keep their room on small tablets", async ({ page }) => {
   expect((await name.boundingBox()).height).toBeLessThan(30); // One line.
 });
 
+test("the space beside the page dims with it behind a dialog", async ({
+  page,
+}) => {
+  await openSample(page);
+  // Room for a scroll bar, which a dialog hides and its backdrop can't cover.
+  const end = (await page.locator("body").boundingBox()).width;
+  expect(page.viewportSize().width).toBeGreaterThan(end);
+  await button(page, "Track a game").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    // The last pixel of the page and the first one beside it.
+    const png = await page.screenshot({
+      animations: "disabled",
+      clip: { x: end - 1, y: 300, width: 2, height: 1 },
+    });
+    const colours = await page.evaluate(
+      async (bytes) => {
+        const image = new Blob([new Uint8Array(bytes)]),
+          canvas = new OffscreenCanvas(2, 1).getContext("2d");
+        canvas.drawImage(await createImageBitmap(image), 0, 0);
+        return [...canvas.getImageData(0, 0, 2, 1).data];
+      },
+      [...png],
+    );
+    for (const i of [0, 1, 2])
+      expect(
+        Math.abs(colours[i] - colours[i + 4]),
+        `${colorScheme}: ${colours}`,
+      ).toBeLessThan(3);
+  }
+});
+
 test("high contrast themes keep edges and show what is selected", async ({
   page,
 }) => {
