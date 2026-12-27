@@ -10,3 +10,6 @@ testpaths = ["tests"]
 
 [tool.ruff.lint.isort]
 known-third-party = ["supabase"]
+
+[tool.vercel]
+entrypoint = "web.vercel:app"

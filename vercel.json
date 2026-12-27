@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "python",
+  "installCommand": "uv pip install -r requirements-web.lock",
+  "buildCommand": "npm --prefix frontend ci && npm --prefix frontend run build",
+  "regions": ["sin1"],
+  "functions": {
+    "web/vercel.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{frontend,tests,docs,infra,supabase,db,bot,ai,cron,.github}/**"
+    }
+  }
+}

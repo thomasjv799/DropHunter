@@ -12,6 +12,8 @@ infra/deploy <aws|cloudflare|selfhosted> <plan|up|down|status>
 
 This hosts the dashboard and, optionally, the Discord bot. Scheduled price checks stay in GitHub Actions.
 
+[Vercel](#vercel) can host the dashboard too. It builds from GitHub by itself, so it does not use this command or its settings file.
+
 ## Choosing a target
 
 | | selfhosted | cloudflare | aws |
@@ -98,6 +100,21 @@ The bot stops completely before its replacement starts, so expect it to be offli
 `up` **takes over the DNS record** for `DOMAIN`. In a terminal Wrangler asks before replacing an existing one; without a terminal it replaces it silently.
 
 Wrangler prints a deprecation warning about container scheduling. The replacement needs an image reference at start-up that the current `@cloudflare/containers` release (0.3.7) cannot pass, so this stays on the older mode, which still deploys. Moving later means deleting and recreating the container application; it holds no data.
+
+### Vercel
+
+Hosts the dashboard and `/mcp`, not the bot: a function stops between requests. `vercel.json` holds the build, and `web/vercel.py` is the entry point. Functions run in Singapore (`sin1`), next to the Supabase database; change `regions` if yours is elsewhere.
+
+1. Apply the migrations, as for every target.
+2. In Vercel, import the GitHub repository. Leave the build settings alone.
+3. Add these under **Settings → Environment Variables**, for **Production only**: `DATABASE_URL`, `DB_SCHEMA=public`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `WEB_SECRET_KEY`, `OWNER_ID` and `ITAD_API_KEY`. Mark `DATABASE_URL`, `WEB_SECRET_KEY` and `ITAD_API_KEY` as sensitive. Leave `SSO_MODE` out.
+4. For `DATABASE_URL`, use Supabase's **Transaction pooler** address (port 6543) with `?sslmode=require`. Each function instance opens its own connections, and the session pooler runs out of them sooner.
+5. Add the production address, such as `https://<project>.vercel.app/`, to the Supabase redirect URLs.
+6. Redeploy: Vercel applies changed settings only to new deployments.
+
+Every push to `main` then deploys. Pull requests get a preview without settings, so it can show the sample data but cannot sign anyone in or reach the database. Keep it that way. To roll back, choose an older deployment in Vercel and promote it.
+
+The request limit counts per function instance, so it is looser than on one server.
 
 ## Switching targets
 

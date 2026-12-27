@@ -29,7 +29,7 @@ Only the publishable Supabase key reaches the browser. Database, ITAD, and signi
 
 The private `dashboard` schema is not exposed through Supabase's Data API. Keep direct browser table access disabled. The web service requires the trusted table-owner connection (as the existing tracker does); it enforces per-user access in every query. Use a dedicated limited server role with explicitly reviewed grants/policies if stricter database isolation is needed. Do not grant `anon` or `authenticated` blanket access. Other applications' tables in this project are untouched.
 
-Each operation opens and closes its own connection; no shared bot connection is used. Connect via Supabase's session pooler. History queries use `(game_id,fetched_at,id)` indexes; only the requested game/time range is loaded, with a 1,000-observation ceiling. The UI's 100-game fixture is a functional check, not a production load benchmark. The 100-game addition limit is enforced by the web API; existing bot behavior is unchanged.
+Each operation opens and closes its own connection; no shared bot connection is used. Connect via Supabase's session pooler, or its transaction pooler on [Vercel](hosting.md#vercel). History queries use `(game_id,fetched_at,id)` indexes; only the requested game/time range is loaded, with a 1,000-observation ceiling. The UI's 100-game fixture is a functional check, not a production load benchmark. The 100-game addition limit is enforced by the web API; existing bot behavior is unchanged.
 
 ## Local development
 
@@ -114,7 +114,7 @@ To add a real provider, implement the interface in `web/sso.py` (`start`, `callb
 
 ## Production hosting
 
-For AWS, Cloudflare, or a home server, use the deploy command in [hosting](hosting.md). To run the image yourself:
+For AWS, Cloudflare, or a home server, use the deploy command in [hosting](hosting.md), which also covers Vercel. To run the image yourself:
 
 Build with `docker build -f Dockerfile.web -t drophunter-web .` and deploy behind an HTTPS reverse proxy on port 8080. The container runs as a non-root user with Uvicorn, which serves the dashboard and the [MCP endpoint](mcp.md). Configure health checks against `/healthz`; this is process liveness, not database readiness. Nothing is created in a cloud account until you run a deploy.
 
